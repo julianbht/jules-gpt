@@ -107,6 +107,26 @@ class MultiHeadAttention(nn.Module):
         return torch.cat(tensors=[h(x) for h in self.heads], dim=-1)
 
 
+class FeedFoward(nn.Module):
+    """A simple linear layer followed by a non-linearity. Also called MLP.
+
+    The idea: tokens have had enough time to communicate with each other (attention).
+    But they havent had time to "think on" what they found from the other tokens.
+
+    Attention is communcation. It moves information between positions.
+    The feed-forward network is computation. It turns the collected information into new features.
+    """
+
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(in_features=config.n_embd, out_features=config.n_embd), nn.ReLU()
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
 class GPT(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
@@ -122,6 +142,9 @@ class GPT(nn.Module):
 
         # attention heads that run in parallel
         self.sa_heads = MultiHeadAttention(config=config)
+
+        # feed forward network
+        self.ffwd = FeedFoward(config)
 
         self.lm_head = nn.Linear(
             in_features=config.n_embd, out_features=config.vocab_size
@@ -151,6 +174,12 @@ class GPT(nn.Module):
 
         # enrich embeddings with multi-head self-attention
         x = self.sa_heads(x)  # (B,T,C)
+
+        # enrich embeddings with feed forward network
+        # all tokens go through it independently
+        # they all try to enrich the attention data they gathered
+        # about each other on their own
+        x = self.ffwd(x)
 
         # use linear layer to project embeddings to vocabulary space
         logits = self.lm_head(x)  # (B,T,V)
@@ -189,7 +218,7 @@ class GPT(nn.Module):
             # do a prediction
             # calls the forward pass of the model
             # the returned logits are of shape (B,T,V)
-            # they are essential scores for all possible next tokens
+            # they are essentialy scores for all possible next tokens
             logits, _ = self(idcs_cond)
 
             # get the last token from each block
@@ -203,7 +232,7 @@ class GPT(nn.Module):
             # sample a likely token from the prob distribution
             idx_next = torch.multinomial(input=probs, num_samples=1)
 
-            # append the token to the end of each sequence
+            # append the token to the end of the sequence
             idcs = torch.cat(tensors=(idcs, idx_next), dim=1)
 
         return idcs
