@@ -78,7 +78,7 @@ class Head(nn.Module):
         return out
 
 
-class BigramLM(nn.Module):
+class GPT(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
         self.token_embedding_table: torch.nn.Embedding = nn.Embedding(
@@ -91,24 +91,41 @@ class BigramLM(nn.Module):
             num_embeddings=config.block_size, embedding_dim=config.n_embd
         )  # (T,C)
 
+        # keep head_size as n_embd for now
+        self.sa_head = Head(config=config, head_size=config.n_embd)
+
         self.lm_head = nn.Linear(
             in_features=config.n_embd, out_features=config.vocab_size
         )  # weight (V, C), maps C to V
+
+        # store config in the model as well
+        # proven to be helpful
+        self.config = config
 
     def forward(
         self, xb: torch.Tensor, yb: torch.Tensor | None = None
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         B, T = xb.shape
 
-        # integer array indexing
+        # integer array indexing to get embeddings
         tok_embd = self.token_embedding_table(xb)  # (B,T,C)
+
+        # get position encodings
         pos_embd = self.position_embedding_table(
             torch.arange(end=T, device=device)
         )  # T, C
-        x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
+
+        # enrich embeddings with positional encoding
         # now x holds not just the token identities (the token embeddings)
         # but also the positions at which they occur
+        x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
+
+        # enrich embeddings with single self attention head
+        x = self.sa_head(x)  # (B,T,hs) = (B,T,C) becuase currently hs=C
+
+        # use linear layer to project embeddings to vocabulary space
         logits = self.lm_head(x)  # (B,T,V)
+
         # print(f"Logits: {logits}")
         if yb is None:
             loss = None
@@ -120,7 +137,7 @@ class BigramLM(nn.Module):
             # so we need to juggle them around
             # flatten logits and targets
             logits = logits.view(B * T, V)
-            yb = yb.view(dtype=B * T)
+            yb = yb.view(B * T)
             # result: blocks and batches concatenated into one
             loss = F.cross_entropy(input=logits, target=yb)
         return logits, loss
@@ -136,8 +153,12 @@ class BigramLM(nn.Module):
         From (B,T) to (B,T+1), then (B,T+2) and so on.
         """
         for _ in range(max_new_tokens):
+            # the position table and the mask only cover block_size positions
+            # so the model can only work with block_size tokens at a time
+            idcs_cond = idcs[:, -self.config.block_size :]
+
             # do a prediction
-            logits, _ = self(idcs)
+            logits, _ = self(idcs_cond)
             # get the last token from each batch
             logits = logits[:, -1, :]
             probs = F.softmax(input=logits, dim=1)
@@ -149,8 +170,8 @@ class BigramLM(nn.Module):
 def main() -> None:
     train_config = TrainConfig(
         batch_size=4,
-        max_iters=10000,
-        learning_rate=1e-2,
+        max_iters=5000,
+        learning_rate=1e-3,
         eval_interval=300,
         eval_iters=200,
     )
@@ -197,9 +218,9 @@ def main() -> None:
     # for row in yb.tolist():
     #     print(f"  {tokenizer.decode(row)!r}")
 
-    m = BigramLM(config=model_config)
+    m = GPT(config=model_config)
     logits, loss = m(xb, yb)  # calls m.forward()
-    print("Bigram Model:")
+    print("GPT:")
     print(f"  Logits shape: {logits.shape}")
     print(f"  Loss: {loss}")
 
