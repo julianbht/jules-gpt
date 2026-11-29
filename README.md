@@ -22,3 +22,16 @@ Here I put a couple of illustrations of important concepts that are relevant to 
 5) reshape to (B*T,C) tensor (for the next step)
 6) compute the negative log likelihood (cross entropy) with our predictions (logits) against the yb batch
 7) backpropagation which updates the embeddings
+
+### Single Head of Masked Self Attention
+
+![Illustration of a single head of masked self attention](./assets/single-head-of-masked-self-attention.png)
+
+- Step 0) Different way to look at a 3D tensor in 2D. The first version illustrates the 3D tensor as a BxT table where each entry is a vector of size C. The later version illustrates the 3D tensor as a TxC table of which there are B. Both are equivalent. I find the first more intuitive, which is why the illustration starts here.
+- Step 1+2) Take the embeddings and linearly transform them into the attention head space through a linear layer. Do it 3 times (with 3 separately learned layers) to produce the querie, key and value batches.
+- Step 3) Transpose the Key batch so that it can be matrix multiplied with the query vectors.
+- Step 4) Dot product of all queries and all keys (within a row of a batch) to produce a matrix of attention scores. The first entry in the first row of one batch represents the affinity of $\vec{q}_1$ to $\vec{k}_1$. Each row represents the affinity of one query to all keys within the sequence. (roughly, one row in the TxT is for one "token" the affinities to the other tokens in the sequence.)
+- Step 5) The scores include keys ahead in the sequence (= the future). For each row, mask out the ones that are ahead in the sequence. Upper triangular masking.
+- Step 6) Turn the affinities into usable attention weights through [softmax](../../../ML/DL/Softmax.md).
+- Step 7) Finally use the attention weights we worked hard to acquire. For each token, take its row of attention weights and use them to mix the value vectors of the sequence. Each value vector gets weighted by how much the token attends to it. Then they get summed up. So, each output row is a weighted average of value vectors.
+- Step 8) For each sequence, the result holds one new vector per token (in attention head space). It represents the information this token collected from itself and the tokens before it, picked by what it was looking for.
