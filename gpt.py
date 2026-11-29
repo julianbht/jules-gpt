@@ -6,7 +6,7 @@ from torch.nn import functional as F
 
 from tokenizer import Tokenizer
 
-torch.manual_seed(1337)  # type: ignore
+torch.manual_seed(seed=1337)  # type: ignore
 device = "cuda" if torch.cuda.is_available() else "cpu"
 # torch.set_printoptions(profile="full", linewidth=150)  # type: ignore
 
@@ -30,20 +30,27 @@ class TrainConfig:
 class Head(nn.Module):
     """One head of masked (causal) self-attention"""
 
-    def __init__(self, config: ModelConfig, head_size: int):
+    def __init__(self, config: ModelConfig, head_size: int) -> None:
         super().__init__()
         # input: vectors of size C. output: vectors of size head_size.
         # "Typically, people dont use bias in these linear layers" (?)
-        self.key = nn.Linear(config.n_embd, head_size, bias=False)
-        self.query = nn.Linear(config.n_embd, head_size, bias=False)
-        self.value = nn.Linear(config.n_embd, head_size, bias=False)
+        self.key = nn.Linear(
+            in_features=config.n_embd, out_features=head_size, bias=False
+        )
+        self.query = nn.Linear(
+            in_features=config.n_embd, out_features=head_size, bias=False
+        )
+        self.value = nn.Linear(
+            in_features=config.n_embd, out_features=head_size, bias=False
+        )
 
         # dont want to have to recreate the lower triangular for masking every use.
         # so it gets stored in a buffer.
         # a buffer is part of the module's state
         # but is not a parameter, so the optimizer doesn't train it
         self.register_buffer(
-            "tril", torch.tril(torch.ones(config.block_size, config.block_size))
+            name="tril",
+            tensor=torch.tril(input=torch.ones(config.block_size, config.block_size)),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -64,7 +71,7 @@ class Head(nn.Module):
         scores = scores.masked_fill(self.tril[:T, :T] == 0, float("-inf"))
 
         # attention weights
-        weights = F.softmax(scores, dim=-1)  # (B, T, T)
+        weights = F.softmax(input=scores, dim=-1)  # (B, T, T)
 
         # each output row is a weighted average of the value vectors
         out = weights @ v  # (B, T, T) @ (B, T, hs) -> (B, T, hs)
@@ -72,7 +79,7 @@ class Head(nn.Module):
 
 
 class BigramLM(nn.Module):
-    def __init__(self, config: ModelConfig):
+    def __init__(self, config: ModelConfig) -> None:
         super().__init__()
         self.token_embedding_table: torch.nn.Embedding = nn.Embedding(
             num_embeddings=config.vocab_size, embedding_dim=config.n_embd
@@ -83,6 +90,7 @@ class BigramLM(nn.Module):
         self.position_embedding_table = nn.Embedding(
             num_embeddings=config.block_size, embedding_dim=config.n_embd
         )  # (T,C)
+
         self.lm_head = nn.Linear(
             in_features=config.n_embd, out_features=config.vocab_size
         )  # weight (V, C), maps C to V
@@ -94,7 +102,9 @@ class BigramLM(nn.Module):
 
         # integer array indexing
         tok_embd = self.token_embedding_table(xb)  # (B,T,C)
-        pos_embd = self.position_embedding_table(torch.arange(T, device=device))  # T, C
+        pos_embd = self.position_embedding_table(
+            torch.arange(end=T, device=device)
+        )  # T, C
         x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
         # now x holds not just the token identities (the token embeddings)
         # but also the positions at which they occur
@@ -110,13 +120,13 @@ class BigramLM(nn.Module):
             # so we need to juggle them around
             # flatten logits and targets
             logits = logits.view(B * T, V)
-            yb = yb.view(B * T)
+            yb = yb.view(dtype=B * T)
             # result: blocks and batches concatenated into one
-            loss = F.cross_entropy(logits, yb)
+            loss = F.cross_entropy(input=logits, target=yb)
         return logits, loss
 
-    def print_embeddings(self):
-        for i, row in enumerate(self.token_embedding_table.weight.detach()):
+    def print_embeddings(self) -> None:
+        for i, row in enumerate(iterable=self.token_embedding_table.weight.detach()):
             print(f"{i}: {row}")
 
     def generate(self, idcs: torch.Tensor, max_new_tokens: int) -> torch.Tensor:
@@ -130,13 +140,13 @@ class BigramLM(nn.Module):
             logits, _ = self(idcs)
             # get the last token from each batch
             logits = logits[:, -1, :]
-            probs = F.softmax(logits, dim=1)
-            idx_next = torch.multinomial(probs, num_samples=1)
-            idcs = torch.cat((idcs, idx_next), dim=1)
+            probs = F.softmax(input=logits, dim=1)
+            idx_next = torch.multinomial(input=probs, num_samples=1)
+            idcs = torch.cat(tensors=(idcs, idx_next), dim=1)
         return idcs
 
 
-def main():
+def main() -> None:
     train_config = TrainConfig(
         batch_size=4,
         max_iters=10000,
@@ -145,7 +155,7 @@ def main():
         eval_iters=200,
     )
 
-    with open("input.txt", "r", encoding="utf-8") as f:
+    with open(file="input.txt", mode="r", encoding="utf-8") as f:
         text = f.read()
 
     tokenizer = Tokenizer(text)
@@ -154,7 +164,7 @@ def main():
     # decoding = tokenizer.decode(encoding)
     # print(f"Encoded 'Hello World': {encoding}")
     # print(f"Decoded 'Hello World': {decoding}")
-    data = torch.tensor(tokenizer.encode(text), dtype=torch.long)
+    data = torch.tensor(data=tokenizer.encode(s=text), dtype=torch.long)
     print(f"Data shape: {data.shape} Data Type: {data.dtype}")
     n_chars = 6
     print(f"First {n_chars} characters: {data[:n_chars]}")
@@ -170,7 +180,7 @@ def main():
     y = train_data[1 : model_config.block_size + 1]  # offset by one
 
     xb, yb = get_batch(
-        train_data,
+        data=train_data,
         block_size=model_config.block_size,
         batch_size=train_config.batch_size,
     )
@@ -187,7 +197,7 @@ def main():
     # for row in yb.tolist():
     #     print(f"  {tokenizer.decode(row)!r}")
 
-    m = BigramLM(model_config)
+    m = BigramLM(config=model_config)
     logits, loss = m(xb, yb)  # calls m.forward()
     print("Bigram Model:")
     print(f"  Logits shape: {logits.shape}")
@@ -202,7 +212,7 @@ def main():
     # m.print_embeddings()
 
     # -- do training loop --
-    optimizer = torch.optim.AdamW(m.parameters(), lr=train_config.learning_rate)
+    optimizer = torch.optim.AdamW(params=m.parameters(), lr=train_config.learning_rate)
     print(f"Starting training loop with {train_config.max_iters} iterations...")
     train(
         data=train_data,
@@ -246,8 +256,8 @@ def get_batch(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     ix = torch.randint(low=0, high=len(data) - block_size, size=(batch_size,))
     # print(f"Starting indeces for current batch: {ix}")
-    x = torch.stack([data[i : i + block_size] for i in ix])
-    y = torch.stack([data[i + 1 : i + block_size + 1] for i in ix])
+    x = torch.stack(tensors=[data[i : i + block_size] for i in ix])
+    y = torch.stack(tensors=[data[i + 1 : i + block_size + 1] for i in ix])
     return x, y
 
 
