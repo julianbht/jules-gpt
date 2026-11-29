@@ -150,7 +150,6 @@ class GPT(nn.Module):
         x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
 
         # enrich embeddings with multi-head self-attention
-        # each head gives (B,T,hs). n_head * hs = C, so the concatenation is (B,T,C)
         x = self.sa_heads(x)  # (B,T,C)
 
         # use linear layer to project embeddings to vocabulary space
@@ -188,12 +187,25 @@ class GPT(nn.Module):
             idcs_cond = idcs[:, -self.config.block_size :]
 
             # do a prediction
+            # calls the forward pass of the model
+            # the returned logits are of shape (B,T,V)
+            # they are essential scores for all possible next tokens
             logits, _ = self(idcs_cond)
-            # get the last token from each batch
+
+            # get the last token from each block
+            # it represents the prediction for the token that comes next
+            # the earlier positions actually predict tokens we already have
             logits = logits[:, -1, :]
+
+            # turn scores into nice probabilities
             probs = F.softmax(input=logits, dim=1)
+
+            # sample a likely token from the prob distribution
             idx_next = torch.multinomial(input=probs, num_samples=1)
+
+            # append the token to the end of each sequence
             idcs = torch.cat(tensors=(idcs, idx_next), dim=1)
+
         return idcs
 
 
