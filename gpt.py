@@ -168,19 +168,25 @@ class GPT(nn.Module):
 
 
 def main() -> None:
+    with open(file="input.txt", mode="r", encoding="utf-8") as f:
+        text = f.read()
+
+    tokenizer = Tokenizer(text)
+
+    # Set up model HP
+    model_config = ModelConfig(vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32)
+    print(model_config)
+
+    # Set up train HP
     train_config = TrainConfig(
-        batch_size=4,
+        batch_size=32,
         max_iters=5000,
         learning_rate=1e-3,
         eval_interval=300,
         eval_iters=200,
     )
+    print(train_config)
 
-    with open(file="input.txt", mode="r", encoding="utf-8") as f:
-        text = f.read()
-
-    tokenizer = Tokenizer(text)
-    model_config = ModelConfig(vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32)
     # encoding = tokenizer.encode(s="Hello World")
     # decoding = tokenizer.decode(encoding)
     # print(f"Encoded 'Hello World': {encoding}")
@@ -205,15 +211,15 @@ def main() -> None:
         block_size=model_config.block_size,
         batch_size=train_config.batch_size,
     )
-    print("Example input:")
-    print(f"  {xb.size()}")
-    print(f"  {xb}")
+    # print("Example input:")
+    # print(f"  {xb.size()}")
+    # print(f"  {xb}")
     # print("Decoded input:")
     # for row in xb.tolist():
     #     print(f"  {tokenizer.decode(row)!r}")
-    print("Example target:")
-    print(f"  {yb.size()}")
-    print(f"  {yb}")
+    # print("Example target:")
+    # print(f"  {yb.size()}")
+    # print(f"  {yb}")
     # print("Decoded target:")
     # for row in yb.tolist():
     #     print(f"  {tokenizer.decode(row)!r}")
