@@ -16,6 +16,14 @@ class ModelConfig:
     vocab_size: int  # (dim V) comes from the tokenizer at runtime
     block_size: int  # (dim T) max context_length for prediction
     n_embd: int  # (dim C) size of a token embedding
+    n_head: int  # number of independent attention heads
+
+    # n_head must be a divisor of n_embd (see multi head attention)
+    def __post_init__(self) -> None:
+        if self.n_embd % self.n_head != 0:
+            raise ValueError(
+                f"n_embd ({self.n_embd}) must be divisible by n_head ({self.n_head})"
+            )
 
 
 @dataclass(frozen=True)
@@ -27,7 +35,7 @@ class TrainConfig:
     eval_iters: int
 
 
-class Head(nn.Module):
+class AttentionHead(nn.Module):
     """One head of masked (causal) self-attention"""
 
     def __init__(self, config: ModelConfig, head_size: int) -> None:
@@ -78,6 +86,27 @@ class Head(nn.Module):
         return out
 
 
+class MultiHeadAttention(nn.Module):
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        # create a list of num_heads independent attention heads
+        # the C of the attention heads have to add up to n_embd
+        # because they get concatenated
+        self.heads = nn.ModuleList(
+            modules=[
+                AttentionHead(config=config, head_size=config.n_embd // config.n_head)
+                for _ in range(config.n_head)
+            ]
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # each head returns a vector of size  (B, T, hs)
+        # concatenated along channels -> (B, T, num_heads * hs)
+        # basically, the hs is smaller than n_embd
+        # by concatening along C, the length increases to n_embd again
+        return torch.cat(tensors=[h(x) for h in self.heads], dim=-1)
+
+
 class GPT(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
@@ -91,8 +120,8 @@ class GPT(nn.Module):
             num_embeddings=config.block_size, embedding_dim=config.n_embd
         )  # (T,C)
 
-        # keep head_size as n_embd for now
-        self.sa_head = Head(config=config, head_size=config.n_embd)
+        # attention heads that run in parallel
+        self.sa_heads = MultiHeadAttention(config=config)
 
         self.lm_head = nn.Linear(
             in_features=config.n_embd, out_features=config.vocab_size
@@ -120,8 +149,9 @@ class GPT(nn.Module):
         # but also the positions at which they occur
         x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
 
-        # enrich embeddings with single self attention head
-        x = self.sa_head(x)  # (B,T,hs) = (B,T,C) becuase currently hs=C
+        # enrich embeddings with multi-head self-attention
+        # each head gives (B,T,hs). n_head * hs = C, so the concatenation is (B,T,C)
+        x = self.sa_heads(x)  # (B,T,C)
 
         # use linear layer to project embeddings to vocabulary space
         logits = self.lm_head(x)  # (B,T,V)
@@ -174,7 +204,9 @@ def main() -> None:
     tokenizer = Tokenizer(text)
 
     # Set up model HP
-    model_config = ModelConfig(vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32)
+    model_config = ModelConfig(
+        vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32, n_head=4
+    )
     print(model_config)
 
     # Set up train HP
