@@ -17,6 +17,7 @@ class ModelConfig:
     block_size: int  # (dim T) max context_length for prediction
     n_embd: int  # (dim C) size of a token embedding
     n_head: int  # number of independent attention heads
+    n_layer: int  # number of stacked transformer blocks
 
     # n_head must be a divisor of n_embd (see multi head attention)
     def __post_init__(self) -> None:
@@ -127,6 +128,36 @@ class FeedFoward(nn.Module):
         return self.net(x)
 
 
+class GPTBlock(nn.Module):
+    """One computation unit of a transformer.
+    The transformer stacks communication (attention) layers
+    with consequent computation (feedforward) layers.
+    Together they form one block. These blocks are repeated
+    many times to become a deep neural network.
+    """
+
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        # attention heads that run in parallel
+        # = communication
+        self.sa_heads = MultiHeadAttention(config=config)
+
+        # feed forward network
+        # = computation
+        self.ffwd = FeedFoward(config)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # enrich embeddings with multi-head self-attention
+        x = self.sa_heads(x)  # (B,T,C)
+
+        # enrich embeddings with feed forward network
+        # all tokens go through it independently
+        # they all try to enrich the attention data they gathered
+        # about each other on their own
+        x = self.ffwd(x)  # (B,T,C)
+        return x
+
+
 class GPT(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
@@ -140,11 +171,11 @@ class GPT(nn.Module):
             num_embeddings=config.block_size, embedding_dim=config.n_embd
         )  # (T,C)
 
-        # attention heads that run in parallel
-        self.sa_heads = MultiHeadAttention(config=config)
-
-        # feed forward network
-        self.ffwd = FeedFoward(config)
+        # the attention is all you need paper uses 6 blocks
+        # each block maps (B,T,C) -> (B,T,C), so they can be chained
+        self.blocks = nn.Sequential(
+            *[GPTBlock(config=config) for _ in range(config.n_layer)]
+        )  # n_layer x (B,T,C)
 
         self.lm_head = nn.Linear(
             in_features=config.n_embd, out_features=config.vocab_size
@@ -172,14 +203,8 @@ class GPT(nn.Module):
         # but also the positions at which they occur
         x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
 
-        # enrich embeddings with multi-head self-attention
-        x = self.sa_heads(x)  # (B,T,C)
-
-        # enrich embeddings with feed forward network
-        # all tokens go through it independently
-        # they all try to enrich the attention data they gathered
-        # about each other on their own
-        x = self.ffwd(x)
+        # pass embeddings through the stack of blocks
+        x = self.blocks(x)  # (B,T,C)
 
         # use linear layer to project embeddings to vocabulary space
         logits = self.lm_head(x)  # (B,T,V)
@@ -246,7 +271,7 @@ def main() -> None:
 
     # Set up model HP
     model_config = ModelConfig(
-        vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32, n_head=4
+        vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32, n_head=4, n_layer=6
     )
     print(model_config)
 
