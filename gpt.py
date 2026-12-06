@@ -265,9 +265,9 @@ def main() -> None:
     # print(f"Encoded 'Hello World': {encoding}")
     # print(f"Decoded 'Hello World': {decoding}")
     data = torch.tensor(data=tokenizer.encode(s=text), dtype=torch.long)
-    print(f"Data shape: {data.shape} Data Type: {data.dtype}")
-    n_chars = 6
-    print(f"First {n_chars} characters: {data[:n_chars]}")
+    # print(f"Data shape: {data.shape} Data Type: {data.dtype}")
+    # n_chars = 6
+    # print(f"First {n_chars} characters: {data[:n_chars]}")
 
     print("Splitting dataset: ")
     split_n = int(0.9 * len(data))
@@ -276,14 +276,14 @@ def main() -> None:
     print(f"  Test: 1 - {len(train_data):_}")
     print(f"  Val: {len(train_data) + 1:_} - {len(data):_}")
 
-    x = train_data[: model_config.block_size]
-    y = train_data[1 : model_config.block_size + 1]  # offset by one
+    # x = train_data[: model_config.block_size]
+    # y = train_data[1 : model_config.block_size + 1]  # offset by one
 
-    xb, yb = get_batch(
-        data=train_data,
-        block_size=model_config.block_size,
-        batch_size=train_config.batch_size,
-    )
+    # xb, yb = get_batch(
+    #     data=train_data,
+    #     block_size=model_config.block_size,
+    #     batch_size=train_config.batch_size,
+    # )
     # print("Example input:")
     # print(f"  {xb.size()}")
     # print(f"  {xb}")
@@ -298,17 +298,17 @@ def main() -> None:
     #     print(f"  {tokenizer.decode(row)!r}")
 
     m = GPT(config=model_config)
-    logits, loss = m(xb, yb)  # calls m.forward()
-    print("GPT:")
-    print(f"  Logits shape: {logits.shape}")
-    print(f"  Loss: {loss}")
+    # logits, loss = m(xb, yb)  # calls m.forward()
+    # print("GPT:")
+    # print(f"  Logits shape: {logits.shape}")
+    # print(f"  Loss: {loss}")
 
-    print("Example generation before train:")
-    start = torch.zeros(
-        size=(1, 1), dtype=torch.long
-    )  # need to make this a 64, because for us 64 is \n
-    tokens = m.generate(idcs=start, max_new_tokens=100)[0]
-    print(f"  {tokenizer.decode(tokens.tolist())!r}")
+    # print("Example generation before train:")
+    # start = torch.zeros(
+    #     size=(1, 1), dtype=torch.long
+    # )  # need to make this a 64, because for us 64 is \n
+    # tokens = m.generate(idcs=start, max_new_tokens=100)[0]
+    # print(f"  {tokenizer.decode(tokens.tolist())!r}")
     # m.print_embeddings()
 
     # -- do training loop --
