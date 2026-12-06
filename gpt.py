@@ -15,9 +15,12 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 class ModelConfig:
     vocab_size: int  # (dim V) comes from the tokenizer at runtime
     block_size: int  # (dim T) max context_length for prediction
-    n_embd: int  # (dim C) size of a token embedding
+    n_embd: int  # (dim C) size of a token embedding, 512 in reference paper
     n_head: int  # number of independent attention heads
     n_layer: int  # number of stacked transformer blocks
+    # dimension of the ffwd layer should be bigger than the embeddings.
+    # the attention is all you need paper says by a factor of 4.
+    ffwd_expansion: int
 
     # n_head must be a divisor of n_embd (see multi head attention)
     def __post_init__(self) -> None:
@@ -129,13 +132,19 @@ class FeedFoward(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(in_features=config.n_embd, out_features=config.n_embd),
+            nn.Linear(
+                in_features=config.n_embd,
+                out_features=config.ffwd_expansion * config.n_embd,
+            ),
             nn.ReLU(),
             # ending on ReLU would only let it add to x, never subtract
             # so add another linear layer that turns
             # the output into an update that gets added to x.
             # similar to the mixing of attention heads with a final linear layer.
-            nn.Linear(in_features=config.n_embd, out_features=config.n_embd),
+            nn.Linear(
+                in_features=config.ffwd_expansion * config.n_embd,
+                out_features=config.n_embd,
+            ),
         )
 
     def forward(self, x):
@@ -287,7 +296,12 @@ def main() -> None:
 
     # Set up model HP
     model_config = ModelConfig(
-        vocab_size=len(tokenizer.vocab), block_size=8, n_embd=32, n_head=4, n_layer=6
+        vocab_size=len(tokenizer.vocab),
+        block_size=8,
+        n_embd=32,
+        n_head=4,
+        n_layer=6,
+        ffwd_expansion=4,
     )
     print(model_config)
 
