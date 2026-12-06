@@ -100,16 +100,24 @@ class MultiHeadAttention(nn.Module):
             ]
         )
 
+        # for mix attention slices
+        # without it, each head could only write to its own feature slice of C
+        self.mix_heads = nn.Linear(
+            in_features=config.n_embd, out_features=config.n_embd
+        )
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # each head returns a vector of size  (B, T, hs)
         # concatenated along channels -> (B, T, num_heads * hs)
         # basically, the hs is smaller than n_embd
         # by concatening along C, the length increases to n_embd again
-        return torch.cat(tensors=[h(x) for h in self.heads], dim=-1)
+        x = torch.cat(tensors=[h(x) for h in self.heads], dim=-1)
+
+        return self.mix_heads(x)  # (B,T,C)
 
 
 class FeedFoward(nn.Module):
-    """A simple linear layer followed by a non-linearity. Also called MLP.
+    """Linear, ReLU, Linear. Also called MLP.
 
     The idea: tokens have had enough time to communicate with each other (attention).
     But they havent had time to "think on" what they found from the other tokens.
@@ -121,7 +129,13 @@ class FeedFoward(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(in_features=config.n_embd, out_features=config.n_embd), nn.ReLU()
+            nn.Linear(in_features=config.n_embd, out_features=config.n_embd),
+            nn.ReLU(),
+            # ending on ReLU would only let it add to x, never subtract
+            # so add another linear layer that turns
+            # the output into an update that gets added to x.
+            # similar to the mixing of attention heads with a final linear layer.
+            nn.Linear(in_features=config.n_embd, out_features=config.n_embd),
         )
 
     def forward(self, x):
@@ -140,21 +154,23 @@ class GPTBlock(nn.Module):
         super().__init__()
         # attention heads that run in parallel
         # = communication
-        self.sa_heads = MultiHeadAttention(config=config)
+        self.sa_heads = MultiHeadAttention(config=config)  # (B,T,C)
 
         # feed forward network
         # = computation
-        self.ffwd = FeedFoward(config)
+        self.ffwd = FeedFoward(config)  # (B,T,C)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # enrich embeddings with multi-head self-attention
-        x = self.sa_heads(x)  # (B,T,C)
+        # adding to x is the residual connection
+        x = x + self.sa_heads(x)  # (B,T,C)
 
         # enrich embeddings with feed forward network
         # all tokens go through it independently
         # they all try to enrich the attention data they gathered
         # about each other on their own
-        x = self.ffwd(x)  # (B,T,C)
+        # adding to x is the residual connection
+        x = x + self.ffwd(x)  # (B,T,C)
         return x
 
 
