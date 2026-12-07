@@ -169,17 +169,24 @@ class GPTBlock(nn.Module):
         # = computation
         self.ffwd = FeedFoward(config)  # (B,T,C)
 
+        # Layer Norm
+        # Resacels each embedding vector to have mean 0 and sd 1
+        self.lnorm1 = nn.LayerNorm(normalized_shape=config.n_embd)
+        self.lnorm2 = nn.LayerNorm(normalized_shape=config.n_embd)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # enrich embeddings with multi-head self-attention
         # adding to x is the residual connection
-        x = x + self.sa_heads(x)  # (B,T,C)
+        # lnorm on embeddings to keep them from growing extreme values
+        x = self.lnorm1(x + self.sa_heads(x))  # (B,T,C)
 
         # enrich embeddings with feed forward network
         # all tokens go through it independently
         # they all try to enrich the attention data they gathered
         # about each other on their own
         # adding to x is the residual connection
-        x = x + self.ffwd(x)  # (B,T,C)
+        # lnorm on embeddings to keep them from growing extreme values
+        x = self.lnorm2(x + self.ffwd(x))  # (B,T,C)
         return x
 
 
@@ -228,7 +235,7 @@ class GPT(nn.Module):
         # but also the positions at which they occur
         x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
 
-        # pass embeddings through the stack of blocks
+        # pass embeddings through the stack of sequentials blocks
         x = self.blocks(x)  # (B,T,C)
 
         # use linear layer to project embeddings to vocabulary space
