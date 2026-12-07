@@ -21,6 +21,9 @@ class ModelConfig:
     # dimension of the ffwd layer should be bigger than the embeddings.
     # the attention is all you need paper says by a factor of 4.
     ffwd_expansion: int
+    # share weights that are randomly set to zero during training.
+    # the attention is all you need paper uses 0.1.
+    dropout: float
 
     # n_head must be a divisor of n_embd (see multi head attention)
     def __post_init__(self) -> None:
@@ -169,16 +172,19 @@ class GPTBlock(nn.Module):
         # = computation
         self.ffwd = FeedFoward(config)  # (B,T,C)
 
-        # Layer Norm
         # Resacels each embedding vector to have mean 0 and sd 1
         self.lnorm1 = nn.LayerNorm(normalized_shape=config.n_embd)
         self.lnorm2 = nn.LayerNorm(normalized_shape=config.n_embd)
+
+        # dropout randomly zeroes out weights during training
+        self.dropout = nn.Dropout(p=config.dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # enrich embeddings with multi-head self-attention
         # adding to x is the residual connection
         # lnorm on embeddings to keep them from growing extreme values
-        x = self.lnorm1(x + self.sa_heads(x))  # (B,T,C)
+        # dropout for regularziation
+        x = self.lnorm1(x + self.dropout(self.sa_heads(x)))  # (B,T,C)
 
         # enrich embeddings with feed forward network
         # all tokens go through it independently
@@ -186,7 +192,8 @@ class GPTBlock(nn.Module):
         # about each other on their own
         # adding to x is the residual connection
         # lnorm on embeddings to keep them from growing extreme values
-        x = self.lnorm2(x + self.ffwd(x))  # (B,T,C)
+        # dropout for regularziation
+        x = self.lnorm2(x + self.dropout(self.ffwd(x)))  # (B,T,C)
         return x
 
 
@@ -202,6 +209,10 @@ class GPT(nn.Module):
         self.position_embedding_table = nn.Embedding(
             num_embeddings=config.block_size, embedding_dim=config.n_embd
         )  # (T,C)
+
+        # aiayn also applies dropout to embeddings and pos encodings
+        # zeroes out features of the embedding vectors
+        self.embd_dropout = nn.Dropout(p=config.dropout)
 
         # the attention is all you need paper uses 6 blocks
         # each block maps (B,T,C) -> (B,T,C), so they can be chained
@@ -234,6 +245,10 @@ class GPT(nn.Module):
         # now x holds not just the token identities (the token embeddings)
         # but also the positions at which they occur
         x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
+
+        # aiayn also applies dropout to embeddings and pos encodings
+        # zeroes out features of the embedding vectors
+        x = self.embd_dropout(x)  # (B,T,C)
 
         # pass embeddings through the stack of sequentials blocks
         x = self.blocks(x)  # (B,T,C)
@@ -309,6 +324,7 @@ def main() -> None:
         n_head=4,
         n_layer=6,
         ffwd_expansion=4,
+        dropout=0.1,
     )
     print(model_config)
 
@@ -390,6 +406,9 @@ def main() -> None:
         size=(1, 1), dtype=torch.long
     )  # need to make this a 64, because for us 64 is \n
     print("Generation after training: ")
+    # eval mode turns dropout off
+    # add it here so that generation uses the full NN
+    m.eval()
     tokens = m.generate(idcs=start, max_new_tokens=200)[0]
     print(f"  {tokenizer.decode(tokens.tolist())!r}")
 
