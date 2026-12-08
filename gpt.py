@@ -25,6 +25,14 @@ class ModelConfig:
     # the attention is all you need paper uses 0.1.
     dropout: float
 
+    # component switches for the ablation (see variants.py).
+    # a switched off component is not created, so it adds no parameters.
+    use_pos_emb: bool  # add positional embeddings to the token embeddings
+    use_attention: bool  # multi-head self-attention in each block
+    use_ffwd: bool  # feed forward network in each block
+    use_residual: bool  # sublayers add to x instead of replacing it
+    use_layernorm: bool  # layer norm after each sublayer
+
     # n_head must be a divisor of n_embd (see multi head attention)
     def __post_init__(self) -> None:
         if self.n_embd % self.n_head != 0:
@@ -164,37 +172,59 @@ class GPTBlock(nn.Module):
 
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
+        self.use_residual = config.use_residual
+
         # attention heads that run in parallel
         # = communication
-        self.sa_heads = MultiHeadAttention(config=config)  # (B,T,C)
+        self.sa_heads: MultiHeadAttention | None = (
+            MultiHeadAttention(config=config) if config.use_attention else None
+        )  # (B,T,C)
 
         # feed forward network
         # = computation
-        self.ffwd = FeedFoward(config)  # (B,T,C)
+        self.ffwd: FeedFoward | None = (
+            FeedFoward(config) if config.use_ffwd else None
+        )  # (B,T,C)
 
         # Resacels each embedding vector to have mean 0 and sd 1
-        self.lnorm1 = nn.LayerNorm(normalized_shape=config.n_embd)
-        self.lnorm2 = nn.LayerNorm(normalized_shape=config.n_embd)
+        # Identity passes x through unchanged when layer norm is switched off
+        self.lnorm1: nn.Module = (
+            nn.LayerNorm(normalized_shape=config.n_embd)
+            if config.use_layernorm
+            else nn.Identity()
+        )
+        self.lnorm2: nn.Module = (
+            nn.LayerNorm(normalized_shape=config.n_embd)
+            if config.use_layernorm
+            else nn.Identity()
+        )
 
         # dropout randomly zeroes out weights during training
         self.dropout = nn.Dropout(p=config.dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # enrich embeddings with multi-head self-attention
-        # adding to x is the residual connection
-        # lnorm on embeddings to keep them from growing extreme values
-        # dropout for regularziation
-        x = self.lnorm1(x + self.dropout(self.sa_heads(x)))  # (B,T,C)
+        if self.sa_heads is not None:
+            x = self.sublayer(x=x, layer=self.sa_heads, lnorm=self.lnorm1)  # (B,T,C)
 
         # enrich embeddings with feed forward network
         # all tokens go through it independently
         # they all try to enrich the attention data they gathered
         # about each other on their own
-        # adding to x is the residual connection
-        # lnorm on embeddings to keep them from growing extreme values
-        # dropout for regularziation
-        x = self.lnorm2(x + self.dropout(self.ffwd(x)))  # (B,T,C)
+        if self.ffwd is not None:
+            x = self.sublayer(x=x, layer=self.ffwd, lnorm=self.lnorm2)  # (B,T,C)
         return x
+
+    def sublayer(
+        self, x: torch.Tensor, layer: nn.Module, lnorm: nn.Module
+    ) -> torch.Tensor:
+        # dropout for regularziation
+        update = self.dropout(layer(x))
+        # adding to x is the residual connection.
+        # without it, the layer output replaces x.
+        x = x + update if self.use_residual else update
+        # lnorm on embeddings to keep them from growing extreme values
+        return lnorm(x)
 
 
 class GPT(nn.Module):
@@ -206,8 +236,10 @@ class GPT(nn.Module):
         # print("Embedding table:")
         # print(f"  {self.token_embedding_table}")
         # print(f"  {self.token_embedding_table.weight.detach()}")
-        self.position_embedding_table = nn.Embedding(
-            num_embeddings=config.block_size, embedding_dim=config.n_embd
+        self.position_embedding_table: nn.Embedding | None = (
+            nn.Embedding(num_embeddings=config.block_size, embedding_dim=config.n_embd)
+            if config.use_pos_emb
+            else None
         )  # (T,C)
 
         # aiayn also applies dropout to embeddings and pos encodings
@@ -236,15 +268,17 @@ class GPT(nn.Module):
         # integer array indexing to get embeddings
         tok_embd = self.token_embedding_table(xb)  # (B,T,C)
 
-        # get position encodings
-        pos_embd = self.position_embedding_table(
-            torch.arange(end=T, device=device)
-        )  # T, C
+        x = tok_embd  # (B,T,C)
+        if self.position_embedding_table is not None:
+            # get position encodings
+            pos_embd = self.position_embedding_table(
+                torch.arange(end=T, device=xb.device)
+            )  # T, C
 
-        # enrich embeddings with positional encoding
-        # now x holds not just the token identities (the token embeddings)
-        # but also the positions at which they occur
-        x = tok_embd + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
+            # enrich embeddings with positional encoding
+            # now x holds not just the token identities (the token embeddings)
+            # but also the positions at which they occur
+            x = x + pos_embd  # (B,T,C) + (T,C) = (B,T,C)
 
         # aiayn also applies dropout to embeddings and pos encodings
         # zeroes out features of the embedding vectors
@@ -319,7 +353,9 @@ def train(
     optimizer: torch.optim.Optimizer,
     config: TrainConfig,
     block_size: int,
-) -> None:
+) -> list[dict[str, float]]:
+    """Train the model and return the loss history: one entry per evaluation."""
+    history: list[dict[str, float]] = []
     for i in range(config.max_iters):
         # evaluate loss every couple of epochs
         # also evaluate after the last iteration to get the final loss
@@ -330,6 +366,7 @@ def train(
                 config=config,
                 block_size=block_size,
             )
+            history.append({"step": i, **losses})
             print(
                 f"Step {i:>5}: train loss {losses['train']:.4f}, "
                 f"val loss {losses['val']:.4f}"
@@ -342,6 +379,7 @@ def train(
         optimizer.zero_grad(set_to_none=True)  # reset gradients
         loss.backward()  # compute gradients
         optimizer.step()  # adjust weights using gradients
+    return history
 
 
 @torch.no_grad()  # no backprop needed
@@ -406,6 +444,11 @@ def main() -> None:
         n_layer=6,
         ffwd_expansion=4,
         dropout=0.1,
+        use_pos_emb=True,
+        use_attention=True,
+        use_ffwd=True,
+        use_residual=True,
+        use_layernorm=True,
     )
     print(model_config)
 
