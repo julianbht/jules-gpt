@@ -1,0 +1,11 @@
+# Holds the run outputs (data/runs) and the uv download cache across jobs.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jules-gpt-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

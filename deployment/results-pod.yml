@@ -1,0 +1,19 @@
+# Mounts the PVC so kubectl cp can copy the results to your machine.
+# A finished job pod has no running container to copy from.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: jules-gpt-results
+spec:
+  restartPolicy: Never
+  containers:
+    - name: shell
+      image: busybox
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: jules-gpt-data
