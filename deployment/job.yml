@@ -12,6 +12,16 @@ spec:
       restartPolicy: Never
       nodeSelector:
         gpu: v100
+      # the NVIDIA runtime on cl-worker22 fails to start containers:
+      # its nvidia-persistenced socket is missing
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: ["cl-worker22"]
       containers:
         - name: train
           image: ghcr.io/astral-sh/uv:python3.12-bookworm
