@@ -269,6 +269,8 @@ class GPT(nn.Module):
             logits = logits.view(B * T, V)
             yb = yb.view(B * T)
             # result: blocks and batches concatenated into one
+            # one batch has BxT training examples
+            # cross entropy returns one loss for the entire batch (mean loss)
             loss = F.cross_entropy(input=logits, target=yb)
         return logits, loss
 
@@ -308,6 +310,85 @@ class GPT(nn.Module):
             idcs = torch.cat(tensors=(idcs, idx_next), dim=1)
 
         return idcs
+
+
+def train(
+    train_data: torch.Tensor,
+    val_data: torch.Tensor,
+    model: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    config: TrainConfig,
+    block_size: int,
+) -> None:
+    for i in range(config.max_iters):
+        # evaluate loss every couple of epochs
+        # also evaluate after the last iteration to get the final loss
+        if i % config.eval_interval == 0 or i == config.max_iters - 1:
+            losses = estimate_loss(
+                splits={"train": train_data, "val": val_data},
+                model=model,
+                config=config,
+                block_size=block_size,
+            )
+            print(
+                f"Step {i:>5}: train loss {losses['train']:.4f}, "
+                f"val loss {losses['val']:.4f}"
+            )
+
+        xb, yb = get_batch(
+            data=train_data, block_size=block_size, batch_size=config.batch_size
+        )
+        _, loss = model(xb, yb)
+        optimizer.zero_grad(set_to_none=True)  # reset gradients
+        loss.backward()  # compute gradients
+        optimizer.step()  # adjust weights using gradients
+
+
+@torch.no_grad()  # no backprop needed
+def estimate_loss(
+    splits: dict[str, torch.Tensor],
+    model: nn.Module,
+    config: TrainConfig,
+    block_size: int,
+) -> dict[str, float]:
+    """Estimate loss by averaging over a number of batches from train and val splits.
+
+    Draw eval_iters many batches for test and val split.
+    For each batch, calculate the loss by running the model on the batch.
+    At the end, average the loss of all eval_iters batches by split.
+    Gives a less noisy estimate of the loss.
+    """
+    # some pytorch features (e.g. dropoff) behave differently in eval / train
+    # so we have to turn it on / off explicitly
+    model.eval()
+
+    # dict of train / val losses
+    losses: dict[str, float] = {}
+
+    # for train and val split, draw some batches
+    # run the model on it and average their loss by split
+    for name, data in splits.items():
+        batch_losses = torch.zeros(config.eval_iters)
+        for i in range(config.eval_iters):
+            xb, yb = get_batch(
+                data=data, block_size=block_size, batch_size=config.batch_size
+            )
+            _, loss = model(xb, yb)
+            batch_losses[i] = loss.item()
+        losses[name] = batch_losses.mean().item()
+
+    model.train()
+    return losses
+
+
+def get_batch(
+    data: torch.Tensor, block_size: int, batch_size: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    ix = torch.randint(low=0, high=len(data) - block_size, size=(batch_size,))
+    # print(f"Starting indeces for current batch: {ix}")
+    x = torch.stack(tensors=[data[i : i + block_size] for i in ix])
+    y = torch.stack(tensors=[data[i + 1 : i + block_size + 1] for i in ix])
+    return x, y
 
 
 def main() -> None:
@@ -393,7 +474,8 @@ def main() -> None:
     optimizer = torch.optim.AdamW(params=m.parameters(), lr=train_config.learning_rate)
     print(f"Starting training loop with {train_config.max_iters} iterations...")
     train(
-        data=train_data,
+        train_data=train_data,
+        val_data=val_data,
         model=m,
         optimizer=optimizer,
         config=train_config,
@@ -411,35 +493,6 @@ def main() -> None:
     m.eval()
     tokens = m.generate(idcs=start, max_new_tokens=200)[0]
     print(f"  {tokenizer.decode(tokens.tolist())!r}")
-
-
-def train(
-    data: torch.Tensor,
-    model: nn.Module,
-    optimizer: torch.optim.Optimizer,
-    config: TrainConfig,
-    block_size: int,
-) -> None:
-    for i in range(config.max_iters):
-        xb, yb = get_batch(
-            data=data, block_size=block_size, batch_size=config.batch_size
-        )
-        _, loss = model(xb, yb)
-        if i % config.eval_interval == 0:
-            print(f"Loss:  {loss}")
-        optimizer.zero_grad(set_to_none=True)  # reset gradients
-        loss.backward()  # compute gradients
-        optimizer.step()  # adjust weights using gradients
-
-
-def get_batch(
-    data: torch.Tensor, block_size: int, batch_size: int
-) -> tuple[torch.Tensor, torch.Tensor]:
-    ix = torch.randint(low=0, high=len(data) - block_size, size=(batch_size,))
-    # print(f"Starting indeces for current batch: {ix}")
-    x = torch.stack(tensors=[data[i : i + block_size] for i in ix])
-    y = torch.stack(tensors=[data[i + 1 : i + block_size + 1] for i in ix])
-    return x, y
 
 
 if __name__ == "__main__":
