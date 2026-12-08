@@ -402,9 +402,9 @@ def main() -> None:
     print("Training finished.")
 
     # -- do prediction --
-    start = torch.zeros(
-        size=(1, 1), dtype=torch.long
-    )  # need to make this a 64, because for us 64 is \n
+    # start from a newline, so the model begins like a new line of the play.
+    # shape (1, 1): one batch with one token.
+    start = torch.tensor(data=[tokenizer.encode(s="\n")], dtype=torch.long)
     print("Generation after training: ")
     # eval mode turns dropout off
     # add it here so that generation uses the full NN
