@@ -423,7 +423,8 @@ def main() -> None:
     # decoding = tokenizer.decode(encoding)
     # print(f"Encoded 'Hello World': {encoding}")
     # print(f"Decoded 'Hello World': {decoding}")
-    data = torch.tensor(data=tokenizer.encode(s=text), dtype=torch.long)
+    print(f"Device: {device}")
+    data = torch.tensor(data=tokenizer.encode(s=text), dtype=torch.long, device=device)
     # print(f"Data shape: {data.shape} Data Type: {data.dtype}")
     # n_chars = 6
     # print(f"First {n_chars} characters: {data[:n_chars]}")
@@ -456,7 +457,9 @@ def main() -> None:
     # for row in yb.tolist():
     #     print(f"  {tokenizer.decode(row)!r}")
 
-    m = GPT(config=model_config)
+    # moves all parameters and buffers (e.g. tril) to the device.
+    # the pytorch docs advise to do this before creating the optimizer.
+    m = GPT(config=model_config).to(device)
     # logits, loss = m(xb, yb)  # calls m.forward()
     # print("GPT:")
     # print(f"  Logits shape: {logits.shape}")
@@ -486,7 +489,9 @@ def main() -> None:
     # -- do prediction --
     # start from a newline, so the model begins like a new line of the play.
     # shape (1, 1): one batch with one token.
-    start = torch.tensor(data=[tokenizer.encode(s="\n")], dtype=torch.long)
+    start = torch.tensor(
+        data=[tokenizer.encode(s="\n")], dtype=torch.long, device=device
+    )
     print("Generation after training: ")
     # eval mode turns dropout off
     # add it here so that generation uses the full NN
