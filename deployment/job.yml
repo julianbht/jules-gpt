@@ -1,4 +1,4 @@
-# Trains all ablation variants one after another on one V100.
+# Trains all ablation variants one after another on one P100.
 # The pod clones the pushed cluster branch, so push before applying.
 # Variants that already have results on the PVC are skipped.
 apiVersion: batch/v1
@@ -11,7 +11,7 @@ spec:
     spec:
       restartPolicy: Never
       nodeSelector:
-        gpu: v100
+        gpu: p100
       # the NVIDIA runtime on cl-worker22 fails to start containers:
       # its nvidia-persistenced socket is missing
       affinity:
@@ -32,6 +32,9 @@ spec:
               value: /data/uv-cache
             - name: REQUIRE_CUDA
               value: "1"
+            # without a TTY, python buffers stdout and the log shows prints late
+            - name: PYTHONUNBUFFERED
+              value: "1"
           command: ["bash", "-c"]
           args:
             - |
@@ -40,11 +43,13 @@ spec:
               cd /app
               git log -1 --oneline
               # the locked torch is built for CUDA 13, which needs a newer driver
-              # and has no V100 (sm_70) kernels. the cu126 build supports both.
-              uv venv --python 3.12 .venv
-              uv pip install --python .venv \
+              # and has no P100 (sm_60) kernels. the cu126 build supports both.
+              # the venv lives on the PVC next to the uv cache, so later attempts
+              # reuse it and uv can hardlink from the cache instead of copying.
+              [ -x /data/venv/bin/python ] || uv venv --python 3.12 /data/venv
+              uv pip install --python /data/venv \
                 torch==2.7.0+cu126 --index-url https://download.pytorch.org/whl/cu126
-              .venv/bin/python run.py
+              /data/venv/bin/python run.py
           resources:
             requests:
               cpu: "2"
