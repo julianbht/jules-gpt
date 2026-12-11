@@ -354,8 +354,14 @@ def train(
     config: TrainConfig,
     block_size: int,
 ) -> list[dict[str, float]]:
-    """Train the model and return the loss history: one entry per evaluation."""
+    """Train the model and return the loss history: one entry per evaluation.
+
+    When training ends, the model holds the weights of the evaluation with
+    the lowest val loss, so a model that starts to overfit is not kept.
+    """
     history: list[dict[str, float]] = []
+    best_val = float("inf")
+    best_state: dict[str, torch.Tensor] = {}
     for i in range(config.max_iters):
         # evaluate loss every couple of epochs
         # also evaluate after the last iteration to get the final loss
@@ -367,6 +373,11 @@ def train(
                 block_size=block_size,
             )
             history.append({"step": i, **losses})
+            if losses["val"] < best_val:
+                best_val = losses["val"]
+                best_state = {
+                    k: v.detach().clone() for k, v in model.state_dict().items()
+                }
             print(
                 f"Step {i:>5}: train loss {losses['train']:.4f}, "
                 f"val loss {losses['val']:.4f}"
@@ -379,6 +390,7 @@ def train(
         optimizer.zero_grad(set_to_none=True)  # reset gradients
         loss.backward()  # compute gradients
         optimizer.step()  # adjust weights using gradients
+    model.load_state_dict(best_state)
     return history
 
 

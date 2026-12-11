@@ -1,3 +1,41 @@
+from tokenizers import Tokenizer as HFTokenizer
+from tokenizers import decoders, models, pre_tokenizers, trainers
+
+
+class BPETokenizer:
+    """Byte pair encoding: starts from single bytes and keeps merging
+    the most frequent pair of neighbouring tokens into a new token,
+    until the vocabulary has vocab_size tokens."""
+
+    def __init__(self, tokenizer: HFTokenizer):
+        self.tokenizer = tokenizer
+        self.vocab_size = tokenizer.get_vocab_size()
+
+    @classmethod
+    def train(cls, text: str, vocab_size: int) -> "BPETokenizer":
+        tokenizer = HFTokenizer(models.BPE())
+        # byte level: a space stays attached to the start of the next word,
+        # and decode gives back the exact text
+        tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+        tokenizer.decoder = decoders.ByteLevel()
+        trainer = trainers.BpeTrainer(vocab_size=vocab_size, show_progress=False)
+        tokenizer.train_from_iterator(text.splitlines(keepends=True), trainer=trainer)
+        return cls(tokenizer)
+
+    @classmethod
+    def from_json(cls, json_text: str) -> "BPETokenizer":
+        return cls(HFTokenizer.from_str(json_text))
+
+    def to_json(self) -> str:
+        return self.tokenizer.to_str()
+
+    def encode(self, s: str) -> list[int]:
+        return self.tokenizer.encode(s).ids
+
+    def decode(self, l: list[int]) -> str:
+        return self.tokenizer.decode(l)
+
+
 class Tokenizer:
     def __init__(self, text: str):
         self.vocab = self.extract_vocab(text)

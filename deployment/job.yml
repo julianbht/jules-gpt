@@ -1,10 +1,10 @@
-# Trains all ablation variants one after another on one P100.
+# Trains all ablation variants with the BPE tokenizer, one after another on one P100.
 # The pod clones the pushed cluster branch, so push before applying.
 # Variants that already have results on the PVC are skipped.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: jules-gpt-ablation
+  name: jules-gpt-bpe
 spec:
   backoffLimit: 0
   template:
@@ -27,7 +27,7 @@ spec:
           image: ghcr.io/astral-sh/uv:python3.12-bookworm
           env:
             - name: OUTPUT_DIR
-              value: /data/runs
+              value: /data/runs-bpe
             - name: UV_CACHE_DIR
               value: /data/uv-cache
             - name: REQUIRE_CUDA
@@ -49,6 +49,7 @@ spec:
               [ -x /data/venv/bin/python ] || uv venv --python 3.12 /data/venv
               uv pip install --python /data/venv \
                 torch==2.7.0+cu126 --index-url https://download.pytorch.org/whl/cu126
+              uv pip install --python /data/venv tokenizers==0.23.3
               /data/venv/bin/python run.py
           resources:
             requests:
