@@ -26,6 +26,9 @@ h2{font-size:24px;line-height:1.15;letter-spacing:-.01em;font-stretch:108%;font-
 .lede{max-width:68ch;margin:0;color:var(--soft)}
 .lede b{color:var(--ink)}
 header{border-bottom:3px solid var(--ink)}
+nav{display:flex;gap:18px;font-size:14px;margin-bottom:18px}
+nav a{color:var(--soft);text-decoration:none}
+nav a[aria-current]{color:var(--ink);font-weight:700}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:clamp(20px,3vw,44px);align-items:start}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
 .chip{font:600 15px Archivo,sans-serif;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
@@ -75,8 +78,9 @@ header{border-bottom:3px solid var(--ink)}
 </head>
 <body>
 <header class="band"><div class="wrap">
+<nav><a href="index.html" aria-current="page">Attention</a><a href="../ablation/index.html">Ablation</a></nav>
 <h1>Attention lets the model spell words</h1>
-<p class="lede">A 10.8M-parameter GPT that reads Shakespeare one character at a time. Hover a character: the highlight shows which earlier characters one attention head looks at, and the panel shows what comes next, predicted with and without attention. <b>In the middle of a word, attention lowers the loss from <span id="midNone">2.49</span> to <span id="midFull">1.33</span>.</b></p>
+<p class="lede">Which earlier characters a small GPT looks at when it predicts the next one, and how much that helps.</p>
 </div></header>
 
 <section class="band"><div class="wrap main">
@@ -142,8 +146,6 @@ let head = 3 * NH + 1, pinned = 0, cur = 0;
   cur = pinned;
 }
 
-const mid = D.context_losses.find(r => r.context === "middle of a word");
-if (mid) { document.getElementById("midNone").textContent = mid.no_attention.toFixed(2); document.getElementById("midFull").textContent = mid.full.toFixed(2); }
 
 const pre = document.getElementById("presets");
 pre.innerHTML = PRESETS.map((p, i) => {

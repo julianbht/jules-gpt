@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ablation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131313);--ink:light-dark(#111111,#f1f1ee);--soft:light-dark(#6b6b6b,#a3a3a0);--rule:light-dark(#e3e3e0,#2c2c2a);--panel:light-dark(#f5f5f2,#1c1c1b);--blue:light-dark(#2350d8,#7c9bff)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{display:flex;gap:18px;font-size:14px;margin-bottom:18px}
+nav a{color:var(--soft);text-decoration:none}
+nav a[aria-current]{color:var(--ink);font-weight:700}
+h1{font-size:clamp(32px,4.4vw,52px);line-height:1.05;letter-spacing:-.02em;font-stretch:112%;font-weight:800;margin:0 0 12px}
+h2{font-size:24px;line-height:1.15;font-stretch:108%;font-weight:800;margin:0 0 6px}
+h3{font-size:17px;margin:0;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+h3 span{font-weight:400;color:var(--soft);font-size:15px;white-space:nowrap}
+.lede{max-width:68ch;margin:0;color:var(--soft)}
+header{border-bottom:3px solid var(--ink)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.chip{font:600 15px Archivo,sans-serif;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.chip:focus-visible,.lrow:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px)}
+.what{color:var(--soft);margin:4px 0 12px;min-height:3.1em}
+.sample{font:clamp(14px,1.35vw,17px)/1.6 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:16px 18px;background:var(--panel);border-radius:10px;border-top:4px solid var(--ink)}
+.variant .sample{border-top-color:var(--blue)}
+.loss{margin-top:18px}
+.lrow{display:grid;grid-template-columns:15em minmax(0,1fr) 9em;gap:12px;align-items:center;padding:7px 6px;border-bottom:1px solid var(--rule);cursor:pointer;border-radius:4px}
+.lrow:first-child{border-top:1px solid var(--rule)}
+.lrow.sel{background:var(--panel);font-weight:700}
+.track{position:relative;height:18px}
+.track .zero{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.track .fill{position:absolute;top:2px;bottom:2px;background:var(--blue);border-radius:2px}
+.track .fill.neg{background:var(--soft)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hint{color:var(--soft);font-size:14px;margin:10px 0 0}
+@media(max-width:800px){.pair{grid-template-columns:minmax(0,1fr)}.lrow{grid-template-columns:minmax(0,1fr) 7em}.lrow .track{grid-column:1/-1;grid-row:2}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<nav><a href="../attention/index.html">Attention</a><a href="index.html" aria-current="page">Ablation</a></nav>
+<h1>What each component adds</h1>
+<p class="lede">What each part of the transformer adds: the same model, trained without one component at a time.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+<div class="bar" id="chips" role="group" aria-label="Component left out"></div>
+<div class="pair">
+  <div><h3>Full model<span id="fullLoss"></span></h3><p class="what">All components.</p><pre class="sample" id="fullSample"></pre></div>
+  <div class="variant"><h3 id="varTitle"></h3><p class="what" id="varWhat"></p><pre class="sample" id="varSample"></pre></div>
+</div>
+<p class="hint">Use the arrow keys to step through the components.</p>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+<h2>How much worse without it</h2>
+<p class="lede">How much higher the validation loss is than the full model's. Lower is better. A grey bar means the model did better without the component.</p>
+<div class="loss" id="loss"></div>
+</div></section>
+
+<script src="ablation.js"></script>
+<script>
+{
+const LABELS = {
+  no_pos_emb: ["No positional embedding", "The model does not know where in the block a token is. Only the causal mask hints at the order."],
+  single_head: ["One head", "One large attention head in each block, not six smaller ones."],
+  no_attention: ["No attention", "Each position sees only its own token. No information flows between positions."],
+  no_ffwd: ["No feed-forward", "Attention gathers information, but no layer works on it per token."],
+  single_block: ["One block", "One transformer block, not six."],
+  no_residual: ["No residual connections", "Each sublayer replaces its input, not adds to it. A deep stack becomes hard to train."],
+  no_layernorm: ["No layer norm", "The activations are not normalised between the sublayers."],
+  no_dropout: ["No dropout", "Nothing is randomly switched off during training, so the model overfits sooner."],
+  bigram: ["Bigram only", "No blocks at all: the next token depends only on the current one."],
+};
+const D = window.ABLATION;
+const full = D.variants[0];
+const others = D.variants.slice(1);
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const label = v => (LABELS[v.key] || [v.key, ""])[0];
+const delta = v => (v.val_loss / full.val_loss - 1) * 100;  // percent increase over the full model
+const signed = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(0) + "%";
+let sel = others.findIndex(v => v.key === "no_attention");
+if (sel < 0) sel = 0;
+
+document.getElementById("fullSample").textContent = full.sample.replace(/^\n+/, "");
+document.getElementById("fullLoss").textContent = `loss ${full.val_loss.toFixed(2)}`;
+
+const chips = document.getElementById("chips");
+chips.innerHTML = others.map((v, i) => `<button class="chip" data-i="${i}">${esc(label(v))}</button>`).join("");
+
+const sorted = others.map((v, i) => i).sort((a, b) => delta(others[b]) - delta(others[a]));
+const maxAbs = Math.max(...others.map(v => Math.abs(delta(v))));
+const lo = Math.min(0, ...others.map(delta)) / maxAbs;
+const zero = -lo / (1 - lo) * 100;  // position of 0 in the track, in percent
+const L = document.getElementById("loss");
+L.innerHTML = sorted.map(i => {
+  const v = others[i], d = delta(v) / maxAbs, w = Math.abs(d) / (1 - lo) * 100;
+  const left = d >= 0 ? zero : zero - w;
+  return `<div class="lrow" data-i="${i}" tabindex="0"><span>${esc(label(v))}</span><span class="track"><span class="fill${d < 0 ? " neg" : ""}" style="left:${left}%;width:${w}%"></span><span class="zero" style="left:${zero}%"></span></span><span class="num">${signed(delta(v))}</span></div>`;
+}).join("");
+
+function paint() {
+  const v = others[sel];
+  chips.querySelectorAll(".chip").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.i === sel)));
+  L.querySelectorAll(".lrow").forEach(r => r.classList.toggle("sel", +r.dataset.i === sel));
+  document.getElementById("varTitle").innerHTML = `${esc(label(v))}<span>loss ${v.val_loss.toFixed(2)}, ${signed(delta(v))}</span>`;
+  document.getElementById("varWhat").textContent = (LABELS[v.key] || ["", ""])[1];
+  document.getElementById("varSample").textContent = v.sample.replace(/^\n+/, "");
+}
+const pick = e => { const b = e.target.closest("[data-i]"); if (b) { sel = +b.dataset.i; paint(); } };
+chips.addEventListener("click", pick);
+L.addEventListener("click", pick);
+L.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e); } });
+document.addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  sel = (sel + (e.key === "ArrowRight" ? 1 : others.length - 1)) % others.length;
+  e.preventDefault(); paint();
+});
+paint();
+}
+</script>
+</body>
+</html>
