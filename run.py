@@ -7,16 +7,16 @@ Without variant names, it trains all variants in the order of variants.py.
 A variant whose metrics.json already exists is skipped,
 so a restarted run continues where it stopped.
 
-The BPE tokenizer is trained on the train split first.
-It is deterministic, so every variant of a run uses the same tokens.
+Reads the tokenizer and tokens that prepare_data.py wrote to DATA_DIR
+(defaults to data/tinystories). Run that first.
 
 Writes to OUTPUT_DIR (defaults to data/runs):
-    tokenizer.json          the trained BPE tokenizer
     <variant>/metrics.json  configs, parameter count, loss history, generated sample
     <variant>/model.pt      model config, tokenizer and the weights with the best val loss
 
 Loss is in nats per token. bits per character (bpc) divides out the token length,
 so runs with different tokenizers can be compared.
+The sample starts at the end-of-text token, so the model writes a new story.
 
 Set REQUIRE_CUDA=1 to stop when no GPU is found, instead of training on the CPU.
 """
@@ -29,6 +29,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from gpt import GPT, device, train
@@ -38,7 +39,6 @@ from variants import VARIANTS, build_model_config, build_train_config
 TRAIN_SEED = 1337
 SAMPLE_SEED = 42
 SAMPLE_LENGTH = 200  # in tokens
-VOCAB_SIZE = 2048
 
 
 def run_variant(
@@ -47,6 +47,7 @@ def run_variant(
     train_data: torch.Tensor,
     val_data: torch.Tensor,
     val_chars_per_token: float,
+    start_token: int,
     output_dir: Path,
     smoke: bool,
 ) -> dict[str, float]:
@@ -84,12 +85,9 @@ def run_variant(
 
     torch.manual_seed(seed=SAMPLE_SEED)
     model.eval()
-    start = torch.tensor(
-        data=[tokenizer.encode(s="\n")], dtype=torch.long, device=device
-    )
-    sample = tokenizer.decode(
-        model.generate(idcs=start, max_new_tokens=SAMPLE_LENGTH)[0].tolist()
-    )
+    start = torch.tensor(data=[[start_token]], dtype=torch.long, device=device)
+    generated = model.generate(idcs=start, max_new_tokens=SAMPLE_LENGTH)[0].tolist()
+    sample = tokenizer.decode(generated[1:])
 
     output_dir.mkdir(parents=True, exist_ok=True)
     # state_dict holds every parameter and buffer by name.
@@ -149,25 +147,26 @@ def main() -> None:
         raise SystemExit(f"Unknown variants {unknown}. Known: {list(VARIANTS)}")
     output_root = Path(os.environ.get("OUTPUT_DIR", "data/runs"))
 
-    text = Path("input.txt").read_text(encoding="utf-8")
-    # split the text, not the tokens, so the val text is the same for every tokenizer
-    split_n = int(0.9 * len(text))
-    train_text, val_text = text[:split_n], text[split_n:]
-    tokenizer = BPETokenizer.train(text=train_text, vocab_size=VOCAB_SIZE)
-    val_tokens = tokenizer.encode(s=val_text)
-    if tokenizer.decode(val_tokens) != val_text:
-        raise SystemExit("The tokenizer does not decode the val text back exactly.")
-    train_data = torch.tensor(
-        data=tokenizer.encode(s=train_text), dtype=torch.long, device=device
-    )
-    val_data = torch.tensor(data=val_tokens, dtype=torch.long, device=device)
-    val_chars_per_token = len(val_text) / len(val_tokens)
+    data_dir = Path(os.environ.get("DATA_DIR", "data/tinystories"))
+    meta_path = data_dir / "meta.json"
+    if not meta_path.exists():
+        raise SystemExit(f"{meta_path} not found. Run prepare_data.py first.")
+    meta = json.loads(meta_path.read_text())
+    tokenizer = BPETokenizer.from_json((data_dir / "tokenizer.json").read_text())
+
+    def load_tokens(name: str, expected: int) -> torch.Tensor:
+        tokens = np.fromfile(data_dir / name, dtype=np.uint16)
+        if len(tokens) != expected:
+            raise SystemExit(f"{name} has {len(tokens)} tokens, meta.json says {expected}.")
+        return torch.from_numpy(tokens.astype(np.int64)).to(device)
+
+    train_data = load_tokens("train.bin", meta["train_tokens"])
+    val_data = load_tokens("val.bin", meta["val_tokens"])
+    val_chars_per_token = meta["val_chars"] / meta["val_tokens"]
     print(
         f"Tokenizer: {tokenizer.vocab_size} tokens, {len(train_data):_} train and "
         f"{len(val_data):_} val tokens, {val_chars_per_token:.2f} chars per val token"
     )
-    output_root.mkdir(parents=True, exist_ok=True)
-    (output_root / "tokenizer.json").write_text(tokenizer.to_json())
 
     results: dict[str, dict[str, float]] = {}
     skipped: list[str] = []
@@ -183,6 +182,7 @@ def main() -> None:
             train_data=train_data,
             val_data=val_data,
             val_chars_per_token=val_chars_per_token,
+            start_token=tokenizer.token_id(meta["end_of_text"]),
             output_dir=output_dir,
             smoke=args.smoke,
         )

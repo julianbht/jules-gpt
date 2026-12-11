@@ -1,10 +1,11 @@
-# Trains all ablation variants with the BPE tokenizer, one after another on one P100.
+# Prepares the TinyStories data once, then trains all ablation variants
+# one after another on one P100.
 # The pod clones the pushed cluster branch, so push before applying.
 # Variants that already have results on the PVC are skipped.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: jules-gpt-bpe
+  name: jules-gpt-tinystories
 spec:
   backoffLimit: 0
   template:
@@ -26,8 +27,10 @@ spec:
         - name: train
           image: ghcr.io/astral-sh/uv:python3.12-bookworm
           env:
+            - name: DATA_DIR
+              value: /data/tinystories
             - name: OUTPUT_DIR
-              value: /data/runs-bpe
+              value: /data/runs-tinystories
             - name: UV_CACHE_DIR
               value: /data/uv-cache
             - name: REQUIRE_CUDA
@@ -49,11 +52,13 @@ spec:
               [ -x /data/venv/bin/python ] || uv venv --python 3.12 /data/venv
               uv pip install --python /data/venv \
                 torch==2.7.0+cu126 --index-url https://download.pytorch.org/whl/cu126
-              uv pip install --python /data/venv tokenizers==0.23.3
+              uv pip install --python /data/venv tokenizers==0.23.3 numpy
+              # skips the steps whose output is already on the PVC
+              /data/venv/bin/python prepare_data.py
               /data/venv/bin/python run.py
           resources:
             requests:
-              cpu: "2"
+              cpu: "1"
               memory: 8Gi
               nvidia.com/gpu: 1
             limits:

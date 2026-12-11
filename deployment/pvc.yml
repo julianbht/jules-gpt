@@ -1,4 +1,4 @@
-# Holds the run outputs (data/runs) and the uv download cache across jobs.
+# Holds the prepared data, the run outputs and the uv download cache across jobs.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -8,4 +8,4 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: 10Gi
+      storage: 13Gi

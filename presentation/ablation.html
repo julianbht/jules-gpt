@@ -77,11 +77,11 @@ const LABELS = {
   no_residual: ["No residual connections", "Each sublayer replaces its input, not adds to it. A deep stack becomes hard to train."],
   no_layernorm: ["No layer norm", "The activations are not normalised between the sublayers."],
   no_dropout: ["No dropout", "Nothing is randomly switched off during training, so the model overfits sooner."],
-  bigram: ["Bigram only", "No blocks at all: the next token depends only on the current one."],
 };
 const D = window.ABLATION;
 const full = D.variants[0];
-const others = D.variants.slice(1);
+// the bigram model leaves out everything, not one component, so it is not compared
+const others = D.variants.slice(1).filter(v => v.key !== "bigram");
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const label = v => (LABELS[v.key] || [v.key, ""])[0];
 const delta = v => (v.val_loss / full.val_loss - 1) * 100;  // percent increase over the full model

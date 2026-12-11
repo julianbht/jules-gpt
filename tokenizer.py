@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from tokenizers import Tokenizer as HFTokenizer
 from tokenizers import decoders, models, pre_tokenizers, trainers
 
@@ -12,14 +14,20 @@ class BPETokenizer:
         self.vocab_size = tokenizer.get_vocab_size()
 
     @classmethod
-    def train(cls, text: str, vocab_size: int) -> "BPETokenizer":
+    def train(
+        cls, texts: Iterable[str], vocab_size: int, special_tokens: list[str]
+    ) -> "BPETokenizer":
+        """Train on texts. A special token, such as the marker between two
+        stories, is always one token and never merged with its neighbours."""
         tokenizer = HFTokenizer(models.BPE())
         # byte level: a space stays attached to the start of the next word,
         # and decode gives back the exact text
         tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
         tokenizer.decoder = decoders.ByteLevel()
-        trainer = trainers.BpeTrainer(vocab_size=vocab_size, show_progress=False)
-        tokenizer.train_from_iterator(text.splitlines(keepends=True), trainer=trainer)
+        trainer = trainers.BpeTrainer(
+            vocab_size=vocab_size, special_tokens=special_tokens, show_progress=False
+        )
+        tokenizer.train_from_iterator(texts, trainer=trainer)
         return cls(tokenizer)
 
     @classmethod
@@ -32,8 +40,17 @@ class BPETokenizer:
     def encode(self, s: str) -> list[int]:
         return self.tokenizer.encode(s).ids
 
+    def encode_batch(self, texts: list[str]) -> list[list[int]]:
+        return [encoding.ids for encoding in self.tokenizer.encode_batch(texts)]
+
+    def token_id(self, token: str) -> int:
+        token_id = self.tokenizer.token_to_id(token)
+        if token_id is None:
+            raise ValueError(f"{token!r} is not a token of this tokenizer.")
+        return token_id
+
     def decode(self, l: list[int]) -> str:
-        return self.tokenizer.decode(l)
+        return self.tokenizer.decode(l, skip_special_tokens=False)
 
 
 class Tokenizer:

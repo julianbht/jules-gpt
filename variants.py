@@ -27,9 +27,9 @@ FULL_MODEL: dict[str, Any] = {
 
 TRAIN_CONFIG = TrainConfig(
     batch_size=64,
-    max_iters=2500,
+    max_iters=10000,
     learning_rate=3e-4,
-    eval_interval=250,
+    eval_interval=500,
     eval_iters=200,
 )
 
