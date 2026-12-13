@@ -3,17 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Attention in a character GPT</title>
-<meta name="claude:search" content="Interactive explorer of the attention heads of a small character-level GPT trained on Shakespeare. Hover a character in a passage to highlight the earlier characters one head looks at, and compare the next-character predictions of the full model with a model without attention. Includes a grid of all 36 attention matrices and a chart of where attention lowers the loss.">
+<title>Attention</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=JetBrains+Mono:wght@400;700&display=swap">
 <style>
-/* VOICE work: a lecture exhibit, exact and calm, readable from the back of a room
-   IDEA a proof sheet of a play script, marked up with highlighter where the head looks
-   PICTURE the passage itself, set large, lit by one head's attention; 36 matrices below
-   COLOUR white ground, black ink, highlighter yellow for attention, blue for "without attention"
-   TYPE Archivo wide 800 for titles + Archivo; JetBrains Mono for the passage
-   LAYOUT laptop: title row, passage left with prediction panel right, head grid, loss chart; phone: stacked */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#131313);--ink:light-dark(#111111,#f1f1ee);--soft:light-dark(#6b6b6b,#a3a3a0);--rule:light-dark(#e3e3e0,#2c2c2a);--panel:light-dark(#f5f5f2,#1c1c1b);--hl:#ffd60a;--blue:light-dark(#2350d8,#7c9bff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -29,6 +22,11 @@ header{border-bottom:3px solid var(--ink)}
 nav{display:flex;gap:18px;font-size:14px;margin-bottom:18px}
 nav a{color:var(--soft);text-decoration:none}
 nav a[aria-current]{color:var(--ink);font-weight:700}
+.runs{display:inline-flex;flex-wrap:wrap;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden;margin-bottom:18px}
+.runbtn{font:600 14px Archivo,sans-serif;min-height:40px;padding:6px 14px;border:0;background:var(--bg);color:var(--ink);cursor:pointer}
+.runbtn+.runbtn{border-left:1.5px solid var(--ink)}
+.runbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.runbtn:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:clamp(20px,3vw,44px);align-items:start}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
 .chip{font:600 15px Archivo,sans-serif;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
@@ -38,6 +36,7 @@ nav a[aria-current]{color:var(--ink);font-weight:700}
 .passage{font:clamp(17px,1.9vw,23px)/1.75 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:18px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);user-select:none}
 .ch{display:inline-block;min-width:.6em;border-radius:3px;cursor:pointer;transition:background-color .12s}
 .ch.nl{color:var(--soft);opacity:.55}
+.toks .ch{box-shadow:inset -1px 0 0 var(--rule)}
 .ch.cur{outline:2.5px solid var(--ink);outline-offset:1px;background:var(--bg)}
 .hint{color:var(--soft);font-size:14px;margin:10px 0 0}
 .panel{background:var(--panel);border-radius:10px;padding:20px;position:sticky;top:16px}
@@ -46,8 +45,8 @@ nav a[aria-current]{color:var(--ink);font-weight:700}
 .ctx .next{color:var(--soft)}
 .pred h3{font-size:15px;margin:14px 0 6px;display:flex;justify-content:space-between;gap:8px}
 .pred h3 span{font-weight:400;color:var(--soft);white-space:nowrap}
-.row{display:grid;grid-template-columns:2.2em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:14px;margin:3px 0}
-.row .c{font:15px "JetBrains Mono",monospace;text-align:center;border-radius:3px}
+.row{display:grid;grid-template-columns:6.5em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:14px;margin:3px 0}
+.row .c{font:15px "JetBrains Mono",monospace;border-radius:3px;padding:0 3px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
 .row.hit .c{outline:2px solid var(--ink)}
 .row .track{height:14px;background:var(--rule);border-radius:2px;overflow:hidden}
 .row .fill{height:100%;background:var(--ink)}
@@ -79,35 +78,38 @@ nav a[aria-current]{color:var(--ink);font-weight:700}
 <body>
 <header class="band"><div class="wrap">
 <nav><a href="index.html" aria-current="page">Attention</a><a href="../ablation/index.html">Ablation</a></nav>
-<h1>Attention lets the model spell words</h1>
-<p class="lede">Which earlier characters a small GPT looks at when it predicts the next one, and how much that helps.</p>
+<h1>What the model looks at</h1>
+<p class="lede">Which earlier tokens a small GPT looks at when it predicts the next one, and how much that helps.</p>
 </div></header>
 
-<section class="band"><div class="wrap main">
+<section class="band"><div class="wrap">
+<div class="runs" id="runs" role="group" aria-label="Training data"></div>
+<div class="main">
 <div>
   <div class="bar" id="presets" role="group" aria-label="Attention head"></div>
   <div class="passage" id="passage" aria-label="Passage from the validation text"></div>
-  <p class="hint" id="hint">Click a character to pin it, or use the arrow keys. Yellow shows the selected head's attention from the outlined character.</p>
+  <p class="hint" id="hint"></p>
 </div>
 <aside class="panel" aria-live="polite">
-  <h2>Next character</h2>
+  <h2 id="panelTitle"></h2>
   <div class="ctx" id="ctx"></div>
   <div class="pred full" id="predFull"></div>
   <div class="pred none" id="predNone"></div>
 </aside>
+</div>
 </div></section>
 
 <section class="band" style="background:var(--panel)"><div class="wrap">
-<h2>All 36 heads on this passage</h2>
-<p class="lede">Each square is one head's attention matrix: a row per character, the earlier characters it looks at to the left. A sharp diagonal looks at the previous character; vertical stripes look back to one place, such as a line break. Click a square to light the passage with it.</p>
+<h2 id="gridTitle"></h2>
+<p class="lede" id="gridLede"></p>
 <div class="heads" id="heads"></div>
 </div></section>
 
 <section class="band"><div class="wrap split">
 <div>
   <h2>Where attention helps</h2>
-  <p class="lede">Mean loss on the whole validation text, by what the model has to predict next. Without attention, each position sees only its own character, so the model is no better than a bigram model. The largest gains are inside words, where the earlier letters decide the spelling. At the first letter of a word, the model has to guess the next word itself, and attention gains little.</p>
-  <div class="key"><span><i style="background:var(--ink)"></i>Full model</span><span><i style="background:var(--blue)"></i>Without attention</span><span>Loss in nats, lower is better</span></div>
+  <p class="lede">Mean loss on the validation text, by what the model has to predict next. Without attention, each position sees only its own token.</p>
+  <div class="key"><span><i style="background:var(--ink)"></i>Full model</span><span><i style="background:var(--blue)"></i>Without attention</span><span>Loss, lower is better</span></div>
 </div>
 <div class="loss" id="loss"></div>
 </div></section>
@@ -115,49 +117,116 @@ nav a[aria-current]{color:var(--ink);font-weight:700}
 <script src="attention.js"></script>
 <script>
 {
-const D = window.ATTENTION;
-const T = D.text.length - 1;
-const NL = D.n_layer, NH = D.n_head;
-const raw = atob(D.attention);
-const att = new Uint8Array(raw.length);
-for (let i = 0; i < raw.length; i++) att[i] = raw.charCodeAt(i);
-const tri = T * (T + 1) / 2;
-const row = (head, t) => att.subarray(head * tri + t * (t + 1) / 2, head * tri + (t + 1) * (t + 2) / 2);
+const RUNS = window.ATTENTION.runs;
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const show = c => c === "\n" ? "↵" : c === " " ? "␣" : c;
-
-const S = D.head_stats;
-const PRESETS = [
-  {key: "3,1", name: "Earlier letters of the word", stat: "word"},
-  {key: "0,2", name: "Previous character", stat: "prev"},
-  {key: "2,0", name: "Start of the line", stat: "line"},
+// head patterns, measured by export_attention.py. min is the share from which a head counts as doing it.
+const PATTERNS = [
+  {stat: "word", tag: "word", min: .15, name: u => "Earlier part of the word"},
+  {stat: "copy", tag: "copy", min: .1, name: u => "What followed it before"},
+  {stat: "same", tag: "same", min: .1, name: u => `Same ${u} before`},
+  {stat: "story", tag: "story", min: .15, name: u => "Start of the story"},
+  {stat: "line", tag: "line", min: .15, name: u => "Start of the line"},
+  {stat: "prev", tag: "prev", min: .25, name: u => `Previous ${u}`},
+  {stat: "first", tag: "first", min: .15, name: u => "First position"},
 ];
-let head = 3 * NH + 1, pinned = 0, cur = 0;
+const pct = x => Math.round(x * 100) + "%";
+const runChips = document.getElementById("runs");
+const pre = document.getElementById("presets");
+const P = document.getElementById("passage");
+const H = document.getElementById("heads");
+const L = document.getElementById("loss");
 
-// opens on the mid-word position where attention helps most
-{
+let R, T, NH, att, tri, spans, cells, lines, head, pinned, cur, run = 0;
+const row = (h, t) => att.subarray(h * tri + t * (t + 1) / 2, h * tri + (t + 1) * (t + 2) / 2);
+// the text of a token in the passage, and in the short lists
+const disp = s => s === R.end_of_text ? "⟨end of text⟩" : s.replace(/\n/g, "↵");
+const show = s => s === R.end_of_text ? "⟨end⟩" : s === " " ? "␣" : s.replace(/^ /, "␣").replace(/\n/g, "↵");
+
+runChips.innerHTML = RUNS.map((r, i) => `<button class="runbtn" data-run="${i}">${esc(r.name)}</button>`).join("");
+
+function render() {
+  R = RUNS[run];
+  T = R.tokens.length - 1;
+  NH = R.n_head;
+  const NL = R.n_layer, S = R.head_stats, u = R.unit;
+  const raw = atob(R.attention);
+  att = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) att[i] = raw.charCodeAt(i);
+  tri = T * (T + 1) / 2;
+
+  document.getElementById("panelTitle").textContent = `Next ${u}`;
+  document.getElementById("hint").textContent = `Click a ${u} to pin it, or use the arrow keys. Yellow shows the selected head's attention from the outlined ${u}.`;
+  document.getElementById("gridTitle").textContent = `All ${NL * NH} heads on this passage`;
+  document.getElementById("gridLede").textContent = `Each square is one head's attention matrix: a row per ${u}, the earlier ${u}s it looks at to the left. A sharp diagonal looks at the previous ${u}; vertical stripes look back to one place. Click a square to light the passage with it.`;
+
+  // for each pattern, the head that does it most; strongest first
+  const keyOf = h => `${Math.floor(h / NH)},${h % NH}`;
+  const presets = PATTERNS.map(p => {
+    let best = 0;
+    for (let h = 1; h < NL * NH; h++) if (S[keyOf(h)][p.stat] > S[keyOf(best)][p.stat]) best = h;
+    return {...p, head: best, share: S[keyOf(best)][p.stat]};
+  }).filter(p => p.share >= p.min).sort((a, b) => b.share / b.min - a.share / a.min);
+  pre.innerHTML = presets.map(p => {
+    const l = Math.floor(p.head / NH), h = p.head % NH;
+    return `<button class="chip" data-head="${p.head}" title="Layer ${l + 1}, head ${h + 1}: ${pct(p.share)} of its attention on average">${esc(p.name(u))}<small>L${l + 1} H${h + 1} · ${pct(p.share)}</small></button>`;
+  }).join("");
+  head = presets.length ? presets[0].head : 0;
+
+  P.classList.toggle("toks", u === "token");
+  P.innerHTML = R.tokens.slice(0, T).map((s, t) => {
+    const special = s === R.end_of_text || !s.trim();
+    const breaks = s === R.end_of_text ? "" : "\n".repeat((s.match(/\n/g) || []).length);
+    return `<span class="ch${special ? " nl" : ""}" data-t="${t}">${esc(disp(s))}</span>${breaks}`;
+  }).join("");
+  spans = P.querySelectorAll(".ch");
+
+  // opens on the position where attention adds the most probability to the right next token
   let best = -1e9;
-  for (let t = 2; t < T; t++) {
-    const prev = D.text[t - 1], c = D.text[t], n = D.text[t + 1];
-    if (!/[a-z]/.test(c) || !/[a-z]/.test(prev) || !/[a-z]/.test(n)) continue;
-    const g = Math.log(D.positions[t].p_full) - Math.log(D.positions[t].p_none);
+  for (let t = 1; t < T; t++) {
+    const g = R.positions[t].p_full - R.positions[t].p_none;
     if (g > best) { best = g; pinned = t; }
   }
   cur = pinned;
+
+  let html = `<span></span>` + Array.from({length: NH}, (_, h) => `<span class="lab${h % 2 ? " l2" : ""}">Head ${h + 1}</span>`).join("");
+  for (let l = 0; l < NL; l++) {
+    html += `<span class="lab">Layer ${l + 1}</span>`;
+    for (let h = 0; h < NH; h++) {
+      const s = S[`${l},${h}`];
+      const top = PATTERNS.filter(p => s[p.stat] >= p.min).sort((a, b) => s[b.stat] / b.min - s[a.stat] / a.min)[0];
+      const tag = top ? `${top.tag} ${pct(s[top.stat])}` : `L${l + 1} H${h + 1}`;
+      html += `<button class="cell" data-head="${l * NH + h}" aria-label="Layer ${l + 1}, head ${h + 1}"><canvas width="${T}" height="${T}"></canvas><i class="line"></i><span>${tag}</span></button>`;
+    }
+  }
+  H.innerHTML = html;
+  cells = H.querySelectorAll(".cell");
+  lines = H.querySelectorAll(".line");
+  const ink = getComputedStyle(document.body).color.match(/\d+/g).map(Number);
+  cells.forEach((cell, k) => {
+    const ctx = cell.querySelector("canvas").getContext("2d");
+    const img = ctx.createImageData(T, T);
+    for (let t = 0; t < T; t++) {
+      const r = row(k, t);
+      for (let j = 0; j <= t; j++) {
+        const o = (t * T + j) * 4;
+        img.data[o] = ink[0]; img.data[o + 1] = ink[1]; img.data[o + 2] = ink[2];
+        img.data[o + 3] = Math.round(Math.sqrt(r[j] / 255) * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  });
+
+  const maxLoss = Math.ceil(Math.max(...R.context_losses.map(r => r.no_attention)) * 2) / 2;
+  const x = v => (v / maxLoss * 100).toFixed(2) + "%";
+  L.innerHTML = R.context_losses.map(r => {
+    const lo = Math.min(r.full, r.no_attention), hi = Math.max(r.full, r.no_attention);
+    const n = r.n.toLocaleString("en");
+    return `<div class="lrow"><span>${esc(r.context)}<br><small style="color:var(--soft)">${n} positions</small></span><span class="dumb"><span class="seg" style="left:${x(lo)};width:calc(${x(hi)} - ${x(lo)})"></span><span class="dot dn" style="left:${x(r.no_attention)}"></span><span class="dot df" style="left:${x(r.full)}"></span></span><span class="num">${r.full.toFixed(2)} vs ${r.no_attention.toFixed(2)}</span></div>`;
+  }).join("");
+
+  runChips.querySelectorAll(".runbtn").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.run === run)));
+  paint();
 }
-
-
-const pre = document.getElementById("presets");
-pre.innerHTML = PRESETS.map((p, i) => {
-  const [l, h] = p.key.split(",").map(Number);
-  const share = Math.round(S[p.key][p.stat] * 100);
-  return `<button class="chip" data-head="${l * NH + h}" aria-pressed="false" title="Layer ${l + 1}, head ${h + 1}: ${share}% of its attention on average">${esc(p.name)}<small>L${l + 1} H${h + 1}</small></button>`;
-}).join("");
-
-const P = document.getElementById("passage");
-P.innerHTML = Array.from(D.text.slice(0, T), (c, t) =>
-  c === "\n" ? `<span class="ch nl" data-t="${t}">↵</span>\n` : `<span class="ch" data-t="${t}">${esc(c)}</span>`).join("");
-const spans = P.querySelectorAll(".ch");
 
 function paint() {
   spans.forEach(s => { s.style.backgroundColor = ""; s.style.color = ""; s.classList.remove("cur"); s.removeAttribute("title"); });
@@ -177,54 +246,18 @@ function paint() {
   panel();
 }
 
-function preds(el, title, list, p, nextChar) {
-  el.innerHTML = `<h3>${title}<span>${(p * 100).toFixed(1)}% on “${esc(show(nextChar))}”</span></h3>` +
-    list.map(([c, v]) => `<div class="row${c === nextChar ? " hit" : ""}"><span class="c">${esc(show(c))}</span><span class="track"><span class="fill" style="display:block;width:${(v * 100).toFixed(1)}%"></span></span><span class="v">${(v * 100).toFixed(1)}%</span></div>`).join("");
+function preds(el, title, list, p, next) {
+  el.innerHTML = `<h3>${title}<span>${(p * 100).toFixed(1)}% on “${esc(show(next))}”</span></h3>` +
+    list.map(([c, v]) => `<div class="row${c === next ? " hit" : ""}"><span class="c">${esc(show(c))}</span><span class="track"><span class="fill" style="display:block;width:${(v * 100).toFixed(1)}%"></span></span><span class="v">${(v * 100).toFixed(1)}%</span></div>`).join("");
 }
 function panel() {
-  const p = D.positions[cur], next = D.text[cur + 1];
-  const before = D.text.slice(Math.max(0, cur - 14), cur).replace(/\n/g, "↵");
-  document.getElementById("ctx").innerHTML = `${esc(before)}<span class="last">${esc(show(D.text[cur]))}</span><span class="next">${esc(show(next))}</span>`;
+  const p = R.positions[cur], next = R.tokens[cur + 1];
+  let before = "";
+  for (let j = cur - 1; j >= 0 && before.length < 18; j--) before = disp(R.tokens[j]) + before;
+  document.getElementById("ctx").innerHTML = `${esc(before.slice(-18))}<span class="last">${esc(show(R.tokens[cur]))}</span><span class="next">${esc(show(next))}</span>`;
   preds(document.getElementById("predFull"), "Full model", p.full, p.p_full, next);
   preds(document.getElementById("predNone"), "Without attention", p.none, p.p_none, next);
 }
-
-const H = document.getElementById("heads");
-let html = `<span></span>` + Array.from({length: NH}, (_, h) => `<span class="lab${h % 2 ? " l2" : ""}">Head ${h + 1}</span>`).join("");
-for (let l = 0; l < NL; l++) {
-  html += `<span class="lab">Layer ${l + 1}</span>`;
-  for (let h = 0; h < NH; h++) {
-    const s = S[`${l},${h}`];
-    const tag = s.prev > .5 ? `prev ${Math.round(s.prev * 100)}%` : s.word > .5 ? `word ${Math.round(s.word * 100)}%` : s.line > .25 ? `line ${Math.round(s.line * 100)}%` : `L${l + 1} H${h + 1}`;
-    html += `<button class="cell" data-head="${l * NH + h}" aria-label="Layer ${l + 1}, head ${h + 1}"><canvas width="${T}" height="${T}"></canvas><i class="line"></i><span>${tag}</span></button>`;
-  }
-}
-H.innerHTML = html;
-const cells = H.querySelectorAll(".cell"), lines = H.querySelectorAll(".line");
-
-const ink = getComputedStyle(document.body).color.match(/\d+/g).map(Number);
-cells.forEach((cell, k) => {
-  const ctx = cell.querySelector("canvas").getContext("2d");
-  const img = ctx.createImageData(T, T);
-  for (let t = 0; t < T; t++) {
-    const r = row(k, t);
-    for (let j = 0; j <= t; j++) {
-      const o = (t * T + j) * 4;
-      img.data[o] = ink[0]; img.data[o + 1] = ink[1]; img.data[o + 2] = ink[2];
-      img.data[o + 3] = Math.round(Math.sqrt(r[j] / 255) * 255);
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-});
-
-const L = document.getElementById("loss");
-const maxLoss = Math.ceil(Math.max(...D.context_losses.map(r => r.no_attention)) * 2) / 2;
-const x = v => (v / maxLoss * 100).toFixed(2) + "%";
-L.innerHTML = D.context_losses.map(r => {
-  const lo = Math.min(r.full, r.no_attention), hi = Math.max(r.full, r.no_attention);
-  const n = r.n.toLocaleString("en");
-  return `<div class="lrow"><span>${esc(r.context)}<br><small style="color:var(--soft)">${n} positions</small></span><span class="dumb"><span class="seg" style="left:${x(lo)};width:calc(${x(hi)} - ${x(lo)})"></span><span class="dot dn" style="left:${x(r.no_attention)}"></span><span class="dot df" style="left:${x(r.full)}"></span></span><span class="num">${r.full.toFixed(2)} vs ${r.no_attention.toFixed(2)}</span></div>`;
-}).join("");
 
 P.addEventListener("mouseover", e => { const t = e.target.dataset?.t; if (t !== undefined) { cur = +t; paint(); } });
 P.addEventListener("mouseleave", () => { cur = pinned; paint(); });
@@ -243,7 +276,8 @@ const pick = e => {
 };
 pre.addEventListener("click", pick);
 H.addEventListener("click", pick);
-paint();
+runChips.addEventListener("click", e => { const b = e.target.closest("[data-run]"); if (b) { run = +b.dataset.run; render(); } });
+render();
 }
 </script>
 </body>

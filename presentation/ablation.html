@@ -26,6 +26,11 @@ header{border-bottom:3px solid var(--ink)}
 .chip{font:600 15px Archivo,sans-serif;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
 .chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
 .chip:focus-visible,.lrow:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.runs{display:inline-flex;flex-wrap:wrap;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden;margin-bottom:18px}
+.seg{font:600 14px Archivo,sans-serif;min-height:40px;padding:6px 14px;border:0;background:var(--bg);color:var(--ink);cursor:pointer}
+.seg+.seg{border-left:1.5px solid var(--ink)}
+.seg[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px)}
 .what{color:var(--soft);margin:4px 0 12px;min-height:3.1em}
 .sample{font:clamp(14px,1.35vw,17px)/1.6 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:16px 18px;background:var(--panel);border-radius:10px;border-top:4px solid var(--ink)}
@@ -51,6 +56,7 @@ header{border-bottom:3px solid var(--ink)}
 </div></header>
 
 <section class="band"><div class="wrap">
+<div class="runs" id="runs" role="group" aria-label="Training data"></div>
 <div class="bar" id="chips" role="group" aria-label="Component left out"></div>
 <div class="pair">
   <div><h3>Full model<span id="fullLoss"></span></h3><p class="what">All components.</p><pre class="sample" id="fullSample"></pre></div>
@@ -78,52 +84,65 @@ const LABELS = {
   no_layernorm: ["No layer norm", "The activations are not normalised between the sublayers."],
   no_dropout: ["No dropout", "Nothing is randomly switched off during training, so the model overfits sooner."],
 };
-const D = window.ABLATION;
-const full = D.variants[0];
-// the bigram model leaves out everything, not one component, so it is not compared
-const others = D.variants.slice(1).filter(v => v.key !== "bigram");
+const RUNS = window.ABLATION.runs;
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const label = v => (LABELS[v.key] || [v.key, ""])[0];
-const delta = v => (v.val_loss / full.val_loss - 1) * 100;  // percent increase over the full model
 const signed = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(0) + "%";
-let sel = others.findIndex(v => v.key === "no_attention");
-if (sel < 0) sel = 0;
-
-document.getElementById("fullSample").textContent = full.sample.replace(/^\n+/, "");
-document.getElementById("fullLoss").textContent = `loss ${full.val_loss.toFixed(2)}`;
-
 const chips = document.getElementById("chips");
-chips.innerHTML = others.map((v, i) => `<button class="chip" data-i="${i}">${esc(label(v))}</button>`).join("");
-
-const sorted = others.map((v, i) => i).sort((a, b) => delta(others[b]) - delta(others[a]));
-const maxAbs = Math.max(...others.map(v => Math.abs(delta(v))));
-const lo = Math.min(0, ...others.map(delta)) / maxAbs;
-const zero = -lo / (1 - lo) * 100;  // position of 0 in the track, in percent
+const runChips = document.getElementById("runs");
 const L = document.getElementById("loss");
-L.innerHTML = sorted.map(i => {
-  const v = others[i], d = delta(v) / maxAbs, w = Math.abs(d) / (1 - lo) * 100;
-  const left = d >= 0 ? zero : zero - w;
-  return `<div class="lrow" data-i="${i}" tabindex="0"><span>${esc(label(v))}</span><span class="track"><span class="fill${d < 0 ? " neg" : ""}" style="left:${left}%;width:${w}%"></span><span class="zero" style="left:${zero}%"></span></span><span class="num">${signed(delta(v))}</span></div>`;
-}).join("");
+// the variant stays selected when the run changes
+let run = 0, selKey = "no_attention";
+let full, others, delta;
+
+runChips.innerHTML = RUNS.map((r, i) => `<button class="seg" data-run="${i}">${esc(r.name)}</button>`).join("");
+
+function render() {
+  const variants = RUNS[run].variants;
+  full = variants[0];
+  // the bigram model leaves out everything, not one component, so it is not compared
+  others = variants.slice(1).filter(v => v.key !== "bigram");
+  delta = v => (v.val_loss / full.val_loss - 1) * 100;  // percent increase over the full model
+  if (!others.some(v => v.key === selKey)) selKey = others[0].key;
+
+  document.getElementById("fullSample").textContent = full.sample;
+  document.getElementById("fullLoss").textContent = `loss ${full.val_loss.toFixed(2)}`;
+  chips.innerHTML = others.map(v => `<button class="chip" data-key="${v.key}">${esc(label(v))}</button>`).join("");
+
+  const sorted = [...others].sort((a, b) => delta(b) - delta(a));
+  const maxAbs = Math.max(...others.map(v => Math.abs(delta(v))));
+  const lo = Math.min(0, ...others.map(delta)) / maxAbs;
+  const zero = -lo / (1 - lo) * 100;  // position of 0 in the track, in percent
+  L.innerHTML = sorted.map(v => {
+    const d = delta(v) / maxAbs, w = Math.abs(d) / (1 - lo) * 100;
+    const left = d >= 0 ? zero : zero - w;
+    return `<div class="lrow" data-key="${v.key}" tabindex="0"><span>${esc(label(v))}</span><span class="track"><span class="fill${d < 0 ? " neg" : ""}" style="left:${left}%;width:${w}%"></span><span class="zero" style="left:${zero}%"></span></span><span class="num">${signed(delta(v))}</span></div>`;
+  }).join("");
+  paint();
+}
 
 function paint() {
-  const v = others[sel];
-  chips.querySelectorAll(".chip").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.i === sel)));
-  L.querySelectorAll(".lrow").forEach(r => r.classList.toggle("sel", +r.dataset.i === sel));
+  const v = others.find(o => o.key === selKey);
+  runChips.querySelectorAll(".seg").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.run === run)));
+  chips.querySelectorAll(".chip").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.key === selKey)));
+  L.querySelectorAll(".lrow").forEach(r => r.classList.toggle("sel", r.dataset.key === selKey));
   document.getElementById("varTitle").innerHTML = `${esc(label(v))}<span>loss ${v.val_loss.toFixed(2)}, ${signed(delta(v))}</span>`;
   document.getElementById("varWhat").textContent = (LABELS[v.key] || ["", ""])[1];
-  document.getElementById("varSample").textContent = v.sample.replace(/^\n+/, "");
+  document.getElementById("varSample").textContent = v.sample;
 }
-const pick = e => { const b = e.target.closest("[data-i]"); if (b) { sel = +b.dataset.i; paint(); } };
+
+const pick = e => { const b = e.target.closest("[data-key]"); if (b) { selKey = b.dataset.key; paint(); } };
 chips.addEventListener("click", pick);
 L.addEventListener("click", pick);
 L.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e); } });
+runChips.addEventListener("click", e => { const b = e.target.closest("[data-run]"); if (b) { run = +b.dataset.run; render(); } });
 document.addEventListener("keydown", e => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  sel = (sel + (e.key === "ArrowRight" ? 1 : others.length - 1)) % others.length;
+  const i = others.findIndex(v => v.key === selKey);
+  selKey = others[(i + (e.key === "ArrowRight" ? 1 : others.length - 1)) % others.length].key;
   e.preventDefault(); paint();
 });
-paint();
+render();
 }
 </script>
 </body>
