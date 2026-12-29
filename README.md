@@ -1,6 +1,8 @@
 # Jules Gpt
 
-Programming a generative pretrained transformer (GPT) from scratch, by hand, without AI. Inspired by Andrej Karpathy's [building from scratch series](https://www.youtube.com/watch?v=kCc8FmEb1nY).
+Programming a generative pretrained transformer (GPT) from scratch, by hand, without AI. 
+
+Inspired by Andrej Karpathy's [building from scratch series](https://www.youtube.com/watch?v=kCc8FmEb1nY).
 
 ## Repository Layout
 
