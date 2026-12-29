@@ -30,7 +30,7 @@ Here I put a couple of illustrations of important concepts that are relevant to 
 
 ### Single Head of Masked Self Attention
 
-![Illustration of a single head of masked self attention](./assets/single-head-of-masked-self-attention.png)
+![Illustration of a single head of masked self attention](./assets/single-head-of-masked-self-attention.svg)
 
 - Step 0) Different way to look at a 3D tensor in 2D. The first version illustrates the 3D tensor as a BxT table where each entry is a vector of size C. The later version illustrates the 3D tensor as a TxC table of which there are B. Both are equivalent. I find the first more intuitive, which is why the illustration starts here.
 - Step 1+2) Take the embeddings and linearly transform them into the attention head space through a linear layer. Do it 3 times (with 3 separately learned layers) to produce the querie, key and value batches.
