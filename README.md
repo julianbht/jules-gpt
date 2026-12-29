@@ -1,11 +1,14 @@
 # Jules Gpt
 
-Programming ChatGPT2 from scratch, by hand, without AI.
+Programming a generative pretrained transformer (GPT) from scratch, by hand, without AI. Inspired by Andrej Karpathy's building from scratch series (https://www.youtube.com/watch?v=kCc8FmEb1nY).
 
 ## Repository Layout
 
 - input.txt: all works of shakespeare concatenated into one text file
 - tokenizer.py: character based encoding
+- gpt.py: the transformer
+- bigram.py: a bigram model that was altered step by step to become a transformer
+- playground.py: for trying out stuff
 
 ## Illustrations
 
@@ -35,3 +38,9 @@ Here I put a couple of illustrations of important concepts that are relevant to 
 - Step 6) Turn the affinities into usable attention weights through [softmax](../../../ML/DL/Softmax.md).
 - Step 7) Finally use the attention weights we worked hard to acquire. For each token, take its row of attention weights and use them to mix the value vectors of the sequence. Each value vector gets weighted by how much the token attends to it. Then they get summed up. So, each output row is a weighted average of value vectors.
 - Step 8) For each sequence, the result holds one new vector per token (in attention head space). It represents the information this token collected from itself and the tokens before it, picked by what it was looking for.
+
+## Note
+
+All code on the main branch was written by hand. There are some different branches, for example for the presentation of the project, that I ended up using AI for (to save some time).
+
+
