@@ -28,11 +28,7 @@ nav a[aria-current]{color:var(--ink);font-weight:700}
 .runbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .runbtn:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:clamp(20px,3vw,44px);align-items:start}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
-.chip{font:600 15px Archivo,sans-serif;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.chip:focus-visible,.cell:focus-visible,.ch:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.chip small{font-weight:400;opacity:.75;margin-left:4px}
+.cell:focus-visible,.ch:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .passage{font:clamp(17px,1.9vw,23px)/1.75 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:18px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);user-select:none}
 .ch{display:inline-block;min-width:.6em;border-radius:3px;cursor:pointer;transition:background-color .12s}
 .ch.nl{color:var(--soft);opacity:.55}
@@ -86,7 +82,6 @@ nav a[aria-current]{color:var(--ink);font-weight:700}
 <div class="runs" id="runs" role="group" aria-label="Training data"></div>
 <div class="main">
 <div>
-  <div class="bar" id="presets" role="group" aria-label="Attention head"></div>
   <div class="passage" id="passage" aria-label="Passage from the validation text"></div>
   <p class="hint" id="hint"></p>
 </div>
@@ -121,17 +116,16 @@ const RUNS = window.ATTENTION.runs;
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 // head patterns, measured by export_attention.py. min is the share from which a head counts as doing it.
 const PATTERNS = [
-  {stat: "word", tag: "word", min: .15, name: u => "Earlier part of the word"},
-  {stat: "copy", tag: "copy", min: .1, name: u => "What followed it before"},
-  {stat: "same", tag: "same", min: .1, name: u => `Same ${u} before`},
-  {stat: "story", tag: "story", min: .15, name: u => "Start of the story"},
-  {stat: "line", tag: "line", min: .15, name: u => "Start of the line"},
-  {stat: "prev", tag: "prev", min: .25, name: u => `Previous ${u}`},
-  {stat: "first", tag: "first", min: .15, name: u => "First position"},
+  {stat: "word", tag: "word", min: .15},
+  {stat: "copy", tag: "copy", min: .1},
+  {stat: "same", tag: "same", min: .1},
+  {stat: "story", tag: "story", min: .15},
+  {stat: "line", tag: "line", min: .15},
+  {stat: "prev", tag: "prev", min: .25},
+  {stat: "first", tag: "first", min: .15},
 ];
 const pct = x => Math.round(x * 100) + "%";
 const runChips = document.getElementById("runs");
-const pre = document.getElementById("presets");
 const P = document.getElementById("passage");
 const H = document.getElementById("heads");
 const L = document.getElementById("loss");
@@ -155,22 +149,13 @@ function render() {
   tri = T * (T + 1) / 2;
 
   document.getElementById("panelTitle").textContent = `Next ${u}`;
-  document.getElementById("hint").textContent = `Click a ${u} to pin it, or use the arrow keys. Yellow shows the selected head's attention from the outlined ${u}.`;
   document.getElementById("gridTitle").textContent = `All ${NL * NH} heads on this passage`;
   document.getElementById("gridLede").textContent = `Each square is one head's attention matrix: a row per ${u}, the earlier ${u}s it looks at to the left. A sharp diagonal looks at the previous ${u}; vertical stripes look back to one place. Click a square to light the passage with it.`;
 
-  // for each pattern, the head that does it most; strongest first
-  const keyOf = h => `${Math.floor(h / NH)},${h % NH}`;
-  const presets = PATTERNS.map(p => {
-    let best = 0;
-    for (let h = 1; h < NL * NH; h++) if (S[keyOf(h)][p.stat] > S[keyOf(best)][p.stat]) best = h;
-    return {...p, head: best, share: S[keyOf(best)][p.stat]};
-  }).filter(p => p.share >= p.min).sort((a, b) => b.share / b.min - a.share / a.min);
-  pre.innerHTML = presets.map(p => {
-    const l = Math.floor(p.head / NH), h = p.head % NH;
-    return `<button class="chip" data-head="${p.head}" title="Layer ${l + 1}, head ${h + 1}: ${pct(p.share)} of its attention on average">${esc(p.name(u))}<small>L${l + 1} H${h + 1} · ${pct(p.share)}</small></button>`;
-  }).join("");
-  head = presets.length ? presets[0].head : 0;
+  // opens on the head with the strongest pattern
+  const strength = h => Math.max(...PATTERNS.map(p => S[`${Math.floor(h / NH)},${h % NH}`][p.stat] / p.min));
+  head = 0;
+  for (let h = 1; h < NL * NH; h++) if (strength(h) > strength(head)) head = h;
 
   P.classList.toggle("toks", u === "token");
   P.innerHTML = R.tokens.slice(0, T).map((s, t) => {
@@ -240,7 +225,8 @@ function paint() {
     s.title = `weight ${w.toFixed(2)}`;
   }
   spans[cur].classList.add("cur");
-  pre.querySelectorAll("[data-head]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.head === head)));
+  const u = R.unit;
+  document.getElementById("hint").textContent = `Yellow shows what layer ${Math.floor(head / NH) + 1}, head ${head % NH + 1} looks at from the outlined ${u}. Click a ${u} to pin it, or use the arrow keys. Pick another head below.`;
   cells.forEach((c, i) => c.classList.toggle("sel", i === head));
   lines.forEach(l => l.style.top = `calc(4px + ${(cur + .5) / T} * (100% - 8px - 1.6em))`);
   panel();
@@ -274,7 +260,6 @@ const pick = e => {
   head = +b.dataset.head;
   paint();
 };
-pre.addEventListener("click", pick);
 H.addEventListener("click", pick);
 runChips.addEventListener("click", e => { const b = e.target.closest("[data-run]"); if (b) { run = +b.dataset.run; render(); } });
 render();

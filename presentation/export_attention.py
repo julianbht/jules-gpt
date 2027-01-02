@@ -40,7 +40,6 @@ class Run:
 # the first one opens first
 RUNS = [
     Run(folder="runs-tinystories", name="TinyStories", source="tinystories"),
-    Run(folder="runs-bpe", name="Shakespeare, word pieces", source="shakespeare"),
     Run(folder="runs", name="Shakespeare, characters", source="shakespeare"),
 ]
 OUTPUT_DIR = ROOT / "data" / "attention"

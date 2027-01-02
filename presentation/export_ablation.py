@@ -21,7 +21,6 @@ from variants import VARIANTS  # noqa: E402
 # run folder in data/ and its name on the page. the first one opens first.
 RUNS = [
     ("runs-tinystories", "TinyStories"),
-    ("runs-bpe", "Shakespeare, word pieces"),
     ("runs", "Shakespeare, characters"),
 ]
 OUTPUT_DIR = ROOT / "data" / "ablation"
